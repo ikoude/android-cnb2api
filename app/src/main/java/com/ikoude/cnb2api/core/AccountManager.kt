@@ -182,6 +182,13 @@ class AccountManager(private val store: SecureStore) {
 
     fun reward(m: Monitor) { cooldowns.remove(m.identity) }
 
+    /** 上游返回 402：标记额度用尽并后台强制刷新，避免继续派单给已没额度的账号。 */
+    fun noteQuotaExhausted(m: Monitor, detail: String) {
+        m.markQuotaExhausted(detail)
+        log("账号 ${m.label} 上游 402 额度不足 · ${detail.take(120)}")
+        scope.launch { runCatching { m.quota(force = true) } }
+    }
+
     fun startAccount(identity: String) {
         val m = monitors.firstOrNull { it.identity == identity } ?: return
         scope.launch {

@@ -288,6 +288,12 @@ class Monitor(
         reachable = false
         lastHealthAt = 0
     }
+    /** 上游明确返回 402：立即标记额度用尽，等后台强制刷新额度确认。 */
+    fun markQuotaExhausted(detail: String = "") {
+        creditExhausted = true
+        lastError = "AI credits 已用尽 · 上游返回 402" + if (detail.isNotBlank()) " · ${detail.take(120)}" else ""
+    }
+
 
     fun updateProxyKey(key: String) {
         if (account.proxyKey != key) account = account.copy(proxyKey = key)

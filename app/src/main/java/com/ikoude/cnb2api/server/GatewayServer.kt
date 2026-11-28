@@ -316,6 +316,7 @@ class GatewayServer(
         var lastMessage = "没有可用账号"
         var lastStatus = 503
         var lastDetail = ""
+        var lastLabel = ""
         var attempts = 0
 
         for (m in ordered) {
@@ -340,38 +341,65 @@ class GatewayServer(
             else body.toRequestBody(contentType.toMediaTypeOrNull())
             builder.method(method, rb)
 
-            val call = http.newCall(builder.build())
-            val upstream = try {
-                call.execute()
-            } catch (e: Exception) {
-                lastMessage = "连接上游失败 · ${e.message ?: "网络错误"}"
-                manager.log("连接上游失败 (${m.label}) · ${e.message}", LogLevel.ERROR)
+            lastLabel = m.label
+            // 504 时对同一账号再试一次（工作区网关瞬时超时经常一次就恢复）。
+            var upstream: okhttp3.Response? = null
+            var connectError: String? = null
+            var attemptForAccount = 0
+            while (attemptForAccount < 2) {
+                attemptForAccount++
+                try {
+                    upstream = http.newCall(builder.build()).execute()
+                } catch (e: Exception) {
+                    connectError = e.message ?: "网络错误"
+                    upstream = null
+                    break
+                }
+                val r = upstream
+                if (r != null && r.code == 504 && attemptForAccount == 1) {
+                    manager.log("上游 504 超时，重试一次 (${m.label})", LogLevel.WARN)
+                    r.close()
+                    upstream = null
+                    continue
+                }
+                break
+            }
+            val resp = upstream
+            if (resp == null) {
+                lastMessage = "连接上游失败 · ${connectError ?: "网络错误"}"
+                manager.log("连接上游失败 (${m.label}) · ${connectError}", LogLevel.ERROR)
                 // 失效旧地址并立即后台重同步：工作区重启后地址会变，等下一轮巡检太慢。
                 manager.noteUpstreamFailure(m, lastMessage)
                 continue
             }
 
-            val code = upstream.code
+            val code = resp.code
             val retryable = code in retryableCodes || code >= 500
             if (retryable || code == 400 || code == 422) {
-                lastDetail = upstream.body?.string().orEmpty().let { safeText(it) }
+                lastDetail = resp.body?.string().orEmpty().let { safeText(it) }
                 lastStatus = code
                 lastMessage = "upstream $code"
-                upstream.close()
+                resp.close()
                 if (code == 400 || code == 422) {
                     failures++
                     return json(statusOf(code), JSONObject()
                         .put("ok", false)
                         .put("reason", "cnb2api 拒绝了这次请求 · ${lastDetail.ifBlank { lastMessage }}"))
                 }
-                manager.penalize(m, lastMessage + if (lastDetail.isNotBlank()) " · $lastDetail" else "")
+                val detailSuffix = if (lastDetail.isNotBlank()) " · $lastDetail" else ""
+                manager.log("上游 $code (${m.label})$detailSuffix", LogLevel.WARN)
+                if (code == 402) {
+                    manager.noteQuotaExhausted(m, lastDetail)
+                } else {
+                    manager.penalize(m, lastMessage + detailSuffix)
+                }
                 continue
             }
 
             manager.reward(m)
-            val response = NanoHTTPD.newChunkedResponse(statusOf(code), upstream.body?.contentType()?.toString() ?: "application/json", ClosingStream(upstream))
+            val response = NanoHTTPD.newChunkedResponse(statusOf(code), resp.body?.contentType()?.toString() ?: "application/json", ClosingStream(resp))
             addCors(response)
-            upstream.headers.forEach { (name, value) ->
+            resp.headers.forEach { (name, value) ->
                 val lower = name.lowercase()
                 // content-type 已由 newChunkedResponse 设置；CORS 我们自己统一加，
                 // 避免上游重复头让浏览器/客户端误判响应。
@@ -398,18 +426,29 @@ class GatewayServer(
         }
 
         failures++
-        manager.log("转发失败 $uri · $lastMessage", LogLevel.ERROR)
+        val detailSuffix = if (lastDetail.isNotBlank()) " · $lastDetail" else ""
+        manager.log("转发失败 $uri · [$lastLabel] $lastMessage$detailSuffix", LogLevel.ERROR)
         val connectFailed = lastMessage.contains("连接上游失败")
-        return json(if (lastStatus in 400..499 && lastStatus != 401 && lastStatus != 402 && lastStatus != 403) statusOf(lastStatus) else Response.Status.SERVICE_UNAVAILABLE,
-            JSONObject()
-                .put("ok", false)
-                .put("reason", "cnb2api 不可用 · $lastMessage")
-                .put("upstream", lastDetail)
-                .put("hint", if (connectFailed) {
-                    "上游工作区可能正在重启或手机网络不通 · 稍等几秒重试，或在账号页点「刷新」重新获取地址"
-                } else {
-                    "检查令牌权限 account-engage:r 与 repo-cnb-trigger:r，或补足额度"
-                }))
+        val outStatus = when {
+            lastStatus == 402 -> statusOf(402)
+            lastStatus in 400..499 && lastStatus != 401 && lastStatus != 403 -> statusOf(lastStatus)
+            else -> Response.Status.SERVICE_UNAVAILABLE
+        }
+        val reason = if (lastStatus == 402) {
+            "cnb2api 额度不足 · 所有可用账号均返回 402" + detailSuffix
+        } else {
+            "cnb2api 不可用 · $lastMessage" + detailSuffix
+        }
+        val hint = when {
+            lastStatus == 402 -> "AI credits 已用尽 · 补足额度或更换账号/组织后再试"
+            connectFailed -> "上游工作区可能正在重启或手机网络不通 · 稍等几秒重试，或在账号页点「刷新」重新获取地址"
+            else -> "检查令牌权限 account-engage:r 与 repo-cnb-trigger:r，或补足额度"
+        }
+        return json(outStatus, JSONObject()
+            .put("ok", false)
+            .put("reason", reason)
+            .put("upstream", lastDetail)
+            .put("hint", hint))
     }
 
     private fun readBody(session: IHTTPSession): ByteArray {
