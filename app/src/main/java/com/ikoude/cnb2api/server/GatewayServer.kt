@@ -241,9 +241,15 @@ class GatewayServer(
         if (key.isBlank() || !authorized(session, key)) {
             refused++
             manager.log("拒绝访问 · $peer", LogLevel.WARN)
-            return json(Response.Status.UNAUTHORIZED, JSONObject()
-                .put("ok", false)
-                .put("reason", "缺少或错误的访问密钥 · 加 Authorization: Bearer <key>"))
+            val body = if (uri == "/v1/messages") {
+                JSONObject().put("type", "error").put("error", JSONObject()
+                    .put("type", "authentication_error")
+                    .put("message", "缺少或错误的访问密钥 · 通过 x-api-key 或 Authorization: Bearer 传递"))
+            } else {
+                JSONObject().put("ok", false)
+                    .put("reason", "缺少或错误的访问密钥 · 加 Authorization: Bearer <key>")
+            }
+            return json(Response.Status.UNAUTHORIZED, body)
         }
 
         if (uri == "/status") {
@@ -485,29 +491,9 @@ class GatewayServer(
                 .put("error", JSONObject().put("type", "invalid_request_error").put("message", "不是合法的 JSON")))
         val requestedModel = req.optString("model", "")
         val fallbackModel = manager.settings.modelList.firstOrNull() ?: "deepseek-v4.1-flash"
-        // Claude 系列模型名上游不认识，映射为设置页配置的模型；其它名字原样透传。
-        val effectiveModel = if (requestedModel.startsWith("claude-", true) || requestedModel.isBlank()) {
-            fallbackModel
-        } else requestedModel
-
-        val openai = JSONObject().put("model", effectiveModel)
-        val messages = JSONArray()
-        val systemText = anthropicText(req.opt("system"))
-        if (systemText.isNotBlank()) messages.put(JSONObject().put("role", "system").put("content", systemText))
-        req.optJSONArray("messages")?.let { arr ->
-            for (i in 0 until arr.length()) {
-                val m = arr.optJSONObject(i) ?: continue
-                val role = m.optString("role").ifBlank { "user" }
-                messages.put(JSONObject().put("role", role).put("content", anthropicContentToOpenAI(m.opt("content"))))
-            }
-        }
-        openai.put("messages", messages)
-        req.optInt("max_tokens", 0).takeIf { it > 0 }?.let { openai.put("max_tokens", it) }
-        if (req.has("temperature")) openai.put("temperature", req.optDouble("temperature"))
-        if (req.has("top_p")) openai.put("top_p", req.optDouble("top_p"))
-        req.optJSONArray("stop_sequences")?.let { if (it.length() > 0) openai.put("stop", it) }
+        val openai = AnthropicConvert.toOpenAI(req, fallbackModel)
+        val effectiveModel = openai.optString("model", fallbackModel)
         val stream = req.optBoolean("stream", false)
-        if (stream) openai.put("stream", true)
 
         val resp = forwardWithBody(
             session, "POST", "/v1/chat/completions",
@@ -520,107 +506,15 @@ class GatewayServer(
                     .put("message", detail.ifBlank { "upstream ${resp.status.requestStatus}" })))
         }
         val shownModel = requestedModel.ifBlank { effectiveModel }
-        if (!stream) return json(Response.Status.OK, openAIToAnthropic(readResponseText(resp), shownModel))
+        if (!stream) return json(Response.Status.OK, AnthropicConvert.toAnthropic(readResponseText(resp), shownModel))
         val source = resp.data ?: return json(statusOf(502), JSONObject().put("type", "error")
             .put("error", JSONObject().put("type", "api_error").put("message", "上游没有返回流式响应")))
         return anthropicSse(source, shownModel)
     }
 
-    /** system 字段可以是字符串，也可以是文本块数组。 */
-    private fun anthropicText(value: Any?): String = when (value) {
-        is String -> value
-        is JSONArray -> buildString {
-            for (i in 0 until value.length()) {
-                val o = value.optJSONObject(i) ?: continue
-                val t = o.optString("text")
-                if (t.isNotBlank()) {
-                    if (isNotEmpty()) append('\n')
-                    append(t)
-                }
-            }
-        }
-        else -> ""
-    }
-
-    /** Anthropic content（字符串或 block 数组）→ OpenAI content（字符串或 part 数组）。 */
-    private fun anthropicContentToOpenAI(value: Any?): Any {
-        if (value is String) return value
-        if (value !is JSONArray) return ""
-        val parts = JSONArray()
-        val texts = StringBuilder()
-        for (i in 0 until value.length()) {
-            val block = value.optJSONObject(i) ?: continue
-            when (block.optString("type")) {
-                "text" -> {
-                    val t = block.optString("text")
-                    if (t.isNotBlank()) {
-                        if (texts.isNotEmpty()) texts.append('\n')
-                        texts.append(t)
-                    }
-                }
-                "image" -> {
-                    val src = block.optJSONObject("source")
-                    val url = when (src?.optString("type")) {
-                        "base64" -> "data:${src.optString("media_type", "image/png")};base64,${src.optString("data", "")}"
-                        "url" -> src.optString("url", "")
-                        else -> ""
-                    }
-                    if (url.isNotBlank()) {
-                        parts.put(JSONObject().put("type", "image_url")
-                            .put("image_url", JSONObject().put("url", url)))
-                    }
-                }
-                "tool_use" -> {
-                    if (texts.isNotEmpty()) texts.append('\n')
-                    texts.append("[tool_use ${block.optString("name")}]")
-                }
-                "tool_result" -> {
-                    if (texts.isNotEmpty()) texts.append('\n')
-                    texts.append("[tool_result]")
-                }
-            }
-        }
-        if (texts.isNotEmpty()) parts.put(JSONObject().put("type", "text").put("text", texts.toString()))
-        if (parts.length() == 1 && parts.optJSONObject(0)?.optString("type") == "text") {
-            return parts.optJSONObject(0)?.optString("text") ?: ""
-        }
-        return parts
-    }
-
     private fun readResponseText(r: Response): String {
         val stream = r.data ?: return ""
         return stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-    }
-
-    /** OpenAI ChatCompletion JSON → Anthropic Message JSON。 */
-    private fun openAIToAnthropic(text: String, model: String): JSONObject {
-        val o = runCatching { JSONObject(text) }.getOrNull()
-        val choice = o?.optJSONArray("choices")?.optJSONObject(0)
-        val content = when (val c = choice?.optJSONObject("message")?.opt("content")) {
-            is String -> c
-            is JSONArray -> buildString {
-                for (i in 0 until c.length()) {
-                    val part = c.optJSONObject(i) ?: continue
-                    val t = part.optString("text")
-                    if (t.isNotBlank()) append(t)
-                }
-            }
-            else -> ""
-        }
-        val usage = o?.optJSONObject("usage")
-        val inputTokens = usage?.optInt("prompt_tokens", 0) ?: 0
-        val outputTokens = usage?.optInt("completion_tokens", 0) ?: 0
-        val finish = choice?.optString("finish_reason").orEmpty()
-        val stopReason = if (finish == "length") "max_tokens" else if (finish.isBlank()) null else "end_turn"
-        return JSONObject()
-            .put("id", "msg_" + (o?.optString("id", "").orEmpty()))
-            .put("type", "message")
-            .put("role", "assistant")
-            .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", content)))
-            .put("model", model)
-            .put("stop_reason", stopReason ?: JSONObject.NULL)
-            .put("stop_sequence", JSONObject.NULL)
-            .put("usage", JSONObject().put("input_tokens", inputTokens).put("output_tokens", outputTokens))
     }
 
     /** OpenAI SSE → Anthropic SSE；在后台线程逐行转换，保持流式。 */
