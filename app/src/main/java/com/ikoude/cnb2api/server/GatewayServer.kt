@@ -9,6 +9,7 @@ import com.ikoude.cnb2api.data.GatewayAddress
 import com.ikoude.cnb2api.data.GatewayStats
 import com.ikoude.cnb2api.data.LogLevel
 import fi.iki.elonen.NanoHTTPD
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
@@ -16,8 +17,14 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.BufferedWriter
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.io.PipedInputStream
+import java.io.PipedOutputStream
 import java.net.NetworkInterface
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
@@ -247,6 +254,9 @@ class GatewayServer(
             return json(Response.Status.OK, modelsJson())
         }
 
+        // Anthropic Messages API：转换成上游 OpenAI 格式，响应再转回 Anthropic 格式。
+        if (uri == "/v1/messages" && method == "POST") return anthropicMessages(session)
+
         if (!uri.startsWith("/v1/")) {
             return json(Response.Status.NOT_FOUND, JSONObject().put("ok", false).put("reason", "not found"))
         }
@@ -270,6 +280,31 @@ class GatewayServer(
     // ---------- 转发 ----------
 
     private fun forward(session: IHTTPSession, method: String, uri: String): Response {
+        val declared = header(session, "content-length")?.toLongOrNull() ?: 0L
+        if (declared > maxBodyBytes) {
+            requests++; failures++
+            return json(statusOf(413), JSONObject()
+                .put("ok", false)
+                .put("reason", "请求体超过 ${maxBodyBytes / 1024 / 1024}MiB 上限"))
+        }
+        val body = try {
+            readBody(session)
+        } catch (e: Exception) {
+            requests++; failures++
+            manager.log("读取请求体失败 · ${e.message}", LogLevel.WARN)
+            return json(statusOf(413), JSONObject()
+                .put("ok", false)
+                .put("reason", "请求体读取失败或超过 ${maxBodyBytes / 1024 / 1024}MiB 上限"))
+        }
+        val contentType = header(session, "content-type") ?: "application/json"
+        return forwardWithBody(session, method, uri, body, contentType)
+    }
+
+    /** 以指定请求体转发（供 OpenAI 原样转发与 Anthropic 转换后共用）。 */
+    private fun forwardWithBody(
+        session: IHTTPSession, method: String, uri: String,
+        body: ByteArray, contentType: String,
+    ): Response {
         requests++
         val peer = try { session.remoteIpAddress ?: "" } catch (e: Exception) { "" }
         val wanted = header(session, "x-cnb2api-account").orEmpty()
@@ -295,23 +330,6 @@ class GatewayServer(
                 .put("reason", "没有可用账号 · 检查令牌、额度与工作区状态"))
         }
 
-        val declared = header(session, "content-length")?.toLongOrNull() ?: 0L
-        if (declared > maxBodyBytes) {
-            failures++
-            return json(statusOf(413), JSONObject()
-                .put("ok", false)
-                .put("reason", "请求体超过 ${maxBodyBytes / 1024 / 1024}MiB 上限"))
-        }
-        val body = try {
-            readBody(session)
-        } catch (e: Exception) {
-            failures++
-            manager.log("读取请求体失败 · ${e.message}", LogLevel.WARN)
-            return json(statusOf(413), JSONObject()
-                .put("ok", false)
-                .put("reason", "请求体读取失败或超过 ${maxBodyBytes / 1024 / 1024}MiB 上限"))
-        }
-        val contentType = header(session, "content-type") ?: "application/json"
         val ordered = candidates.sortedByDescending { manager.cooldownOf(it).first == 0L }
         var lastMessage = "没有可用账号"
         var lastStatus = 503
@@ -332,7 +350,8 @@ class GatewayServer(
             val builder = Request.Builder().url("$upstreamUrl$uri")
             for ((k, v) in session.headers) {
                 val lower = k.lowercase()
-                if (lower in hopHeaders || lower == "authorization" || lower == "x-api-key" || lower == "x-cnb2api-account") continue
+                if (lower in hopHeaders || lower == "authorization" || lower == "x-api-key" || lower == "x-cnb2api-account" ||
+                    lower == "anthropic-version" || lower == "anthropic-beta") continue
                 builder.header(k, v)
             }
             val proxyKey = m.account.proxyKey
@@ -449,6 +468,219 @@ class GatewayServer(
             .put("reason", reason)
             .put("upstream", lastDetail)
             .put("hint", hint))
+    }
+
+    // ---------- Anthropic Messages API ----------
+
+    private fun anthropicMessages(session: IHTTPSession): Response {
+        val raw = try {
+            readBody(session)
+        } catch (e: Exception) {
+            requests++; failures++
+            return json(statusOf(400), JSONObject().put("type", "error")
+                .put("error", JSONObject().put("type", "invalid_request_error").put("message", "请求体读取失败")))
+        }
+        val req = runCatching { JSONObject(String(raw, Charsets.UTF_8)) }.getOrNull()
+            ?: return json(statusOf(400), JSONObject().put("type", "error")
+                .put("error", JSONObject().put("type", "invalid_request_error").put("message", "不是合法的 JSON")))
+        val requestedModel = req.optString("model", "")
+        val fallbackModel = manager.settings.modelList.firstOrNull() ?: "deepseek-v4.1-flash"
+        // Claude 系列模型名上游不认识，映射为设置页配置的模型；其它名字原样透传。
+        val effectiveModel = if (requestedModel.startsWith("claude-", true) || requestedModel.isBlank()) {
+            fallbackModel
+        } else requestedModel
+
+        val openai = JSONObject().put("model", effectiveModel)
+        val messages = JSONArray()
+        val systemText = anthropicText(req.opt("system"))
+        if (systemText.isNotBlank()) messages.put(JSONObject().put("role", "system").put("content", systemText))
+        req.optJSONArray("messages")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val m = arr.optJSONObject(i) ?: continue
+                val role = m.optString("role").ifBlank { "user" }
+                messages.put(JSONObject().put("role", role).put("content", anthropicContentToOpenAI(m.opt("content"))))
+            }
+        }
+        openai.put("messages", messages)
+        req.optInt("max_tokens", 0).takeIf { it > 0 }?.let { openai.put("max_tokens", it) }
+        if (req.has("temperature")) openai.put("temperature", req.optDouble("temperature"))
+        if (req.has("top_p")) openai.put("top_p", req.optDouble("top_p"))
+        req.optJSONArray("stop_sequences")?.let { if (it.length() > 0) openai.put("stop", it) }
+        val stream = req.optBoolean("stream", false)
+        if (stream) openai.put("stream", true)
+
+        val resp = forwardWithBody(
+            session, "POST", "/v1/chat/completions",
+            openai.toString().toByteArray(Charsets.UTF_8), "application/json; charset=utf-8",
+        )
+        if (resp.status.requestStatus != 200) {
+            val detail = readResponseText(resp)
+            return json(resp.status, JSONObject().put("type", "error")
+                .put("error", JSONObject().put("type", "invalid_request_error")
+                    .put("message", detail.ifBlank { "upstream ${resp.status.requestStatus}" })))
+        }
+        val shownModel = requestedModel.ifBlank { effectiveModel }
+        if (!stream) return json(Response.Status.OK, openAIToAnthropic(readResponseText(resp), shownModel))
+        val source = resp.data ?: return json(statusOf(502), JSONObject().put("type", "error")
+            .put("error", JSONObject().put("type", "api_error").put("message", "上游没有返回流式响应")))
+        return anthropicSse(source, shownModel)
+    }
+
+    /** system 字段可以是字符串，也可以是文本块数组。 */
+    private fun anthropicText(value: Any?): String = when (value) {
+        is String -> value
+        is JSONArray -> buildString {
+            for (i in 0 until value.length()) {
+                val o = value.optJSONObject(i) ?: continue
+                val t = o.optString("text")
+                if (t.isNotBlank()) {
+                    if (isNotEmpty()) append('\n')
+                    append(t)
+                }
+            }
+        }
+        else -> ""
+    }
+
+    /** Anthropic content（字符串或 block 数组）→ OpenAI content（字符串或 part 数组）。 */
+    private fun anthropicContentToOpenAI(value: Any?): Any {
+        if (value is String) return value
+        if (value !is JSONArray) return ""
+        val parts = JSONArray()
+        val texts = StringBuilder()
+        for (i in 0 until value.length()) {
+            val block = value.optJSONObject(i) ?: continue
+            when (block.optString("type")) {
+                "text" -> {
+                    val t = block.optString("text")
+                    if (t.isNotBlank()) {
+                        if (texts.isNotEmpty()) texts.append('\n')
+                        texts.append(t)
+                    }
+                }
+                "image" -> {
+                    val src = block.optJSONObject("source")
+                    val url = when (src?.optString("type")) {
+                        "base64" -> "data:${src.optString("media_type", "image/png")};base64,${src.optString("data", "")}"
+                        "url" -> src.optString("url", "")
+                        else -> ""
+                    }
+                    if (url.isNotBlank()) {
+                        parts.put(JSONObject().put("type", "image_url")
+                            .put("image_url", JSONObject().put("url", url)))
+                    }
+                }
+                "tool_use" -> {
+                    if (texts.isNotEmpty()) texts.append('\n')
+                    texts.append("[tool_use ${block.optString("name")}]")
+                }
+                "tool_result" -> {
+                    if (texts.isNotEmpty()) texts.append('\n')
+                    texts.append("[tool_result]")
+                }
+            }
+        }
+        if (texts.isNotEmpty()) parts.put(JSONObject().put("type", "text").put("text", texts.toString()))
+        if (parts.length() == 1 && parts.optJSONObject(0)?.optString("type") == "text") {
+            return parts.optJSONObject(0)?.optString("text") ?: ""
+        }
+        return parts
+    }
+
+    private fun readResponseText(r: Response): String {
+        val stream = r.data ?: return ""
+        return stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+    }
+
+    /** OpenAI ChatCompletion JSON → Anthropic Message JSON。 */
+    private fun openAIToAnthropic(text: String, model: String): JSONObject {
+        val o = runCatching { JSONObject(text) }.getOrNull()
+        val choice = o?.optJSONArray("choices")?.optJSONObject(0)
+        val content = when (val c = choice?.optJSONObject("message")?.opt("content")) {
+            is String -> c
+            is JSONArray -> buildString {
+                for (i in 0 until c.length()) {
+                    val part = c.optJSONObject(i) ?: continue
+                    val t = part.optString("text")
+                    if (t.isNotBlank()) append(t)
+                }
+            }
+            else -> ""
+        }
+        val usage = o?.optJSONObject("usage")
+        val inputTokens = usage?.optInt("prompt_tokens", 0) ?: 0
+        val outputTokens = usage?.optInt("completion_tokens", 0) ?: 0
+        val finish = choice?.optString("finish_reason").orEmpty()
+        val stopReason = if (finish == "length") "max_tokens" else if (finish.isBlank()) null else "end_turn"
+        return JSONObject()
+            .put("id", "msg_" + (o?.optString("id", "").orEmpty()))
+            .put("type", "message")
+            .put("role", "assistant")
+            .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", content)))
+            .put("model", model)
+            .put("stop_reason", stopReason ?: JSONObject.NULL)
+            .put("stop_sequence", JSONObject.NULL)
+            .put("usage", JSONObject().put("input_tokens", inputTokens).put("output_tokens", outputTokens))
+    }
+
+    /** OpenAI SSE → Anthropic SSE；在后台线程逐行转换，保持流式。 */
+    private fun anthropicSse(source: InputStream, model: String): Response {
+        val pin = PipedInputStream(64 * 1024)
+        val pout = PipedOutputStream(pin)
+        manager.scope.launch(Dispatchers.IO) {
+            try {
+                BufferedWriter(OutputStreamWriter(pout, Charsets.UTF_8)).use { w ->
+                    fun event(name: String, data: JSONObject) {
+                        w.write("event: $name\n")
+                        w.write("data: $data\n\n")
+                        w.flush()
+                    }
+                    event("message_start", JSONObject().put("type", "message_start").put("message",
+                        JSONObject().put("id", "msg_stream").put("type", "message").put("role", "assistant")
+                            .put("content", JSONArray()).put("model", model)
+                            .put("stop_reason", JSONObject.NULL).put("stop_sequence", JSONObject.NULL)
+                            .put("usage", JSONObject().put("input_tokens", 0).put("output_tokens", 0))))
+                    event("content_block_start", JSONObject().put("type", "content_block_start")
+                        .put("index", 0).put("content_block", JSONObject().put("type", "text").put("text", "")))
+                    BufferedReader(InputStreamReader(source, Charsets.UTF_8)).use { reader ->
+                        var outputTokens = 0
+                        var stop = "end_turn"
+                        reader.lineSequence().forEach { line ->
+                            if (!line.startsWith("data:")) return@forEach
+                            val data = line.removePrefix("data:").trim()
+                            if (data == "[DONE]") return@forEach
+                            val o = runCatching { JSONObject(data) }.getOrNull() ?: return@forEach
+                            o.optJSONArray("choices")?.optJSONObject(0)?.let { ch ->
+                                val delta = ch.optJSONObject("delta")?.optString("content").orEmpty()
+                                if (delta.isNotBlank()) {
+                                    event("content_block_delta", JSONObject()
+                                        .put("type", "content_block_delta").put("index", 0)
+                                        .put("delta", JSONObject().put("type", "text_delta").put("text", delta)))
+                                }
+                                if (ch.optString("finish_reason") == "length") stop = "max_tokens"
+                            }
+                            o.optJSONObject("usage")?.let { u ->
+                                val n = u.optInt("completion_tokens", 0)
+                                if (n > 0) outputTokens = n
+                            }
+                        }
+                        event("content_block_stop", JSONObject().put("type", "content_block_stop").put("index", 0))
+                        event("message_delta", JSONObject().put("type", "message_delta")
+                            .put("delta", JSONObject().put("stop_reason", stop).put("output_tokens", outputTokens))
+                            .put("usage", JSONObject().put("output_tokens", outputTokens)))
+                        event("message_stop", JSONObject().put("type", "message_stop"))
+                    }
+                }
+            } catch (e: Exception) {
+                manager.log("Anthropic 流转换失败 · ${e.message}", LogLevel.WARN)
+            } finally {
+                runCatching { source.close() }
+                runCatching { pout.close() }
+            }
+        }
+        val r = NanoHTTPD.newChunkedResponse(Response.Status.OK, "text/event-stream", pin)
+        addCors(r)
+        return r
     }
 
     private fun readBody(session: IHTTPSession): ByteArray {

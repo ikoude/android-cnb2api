@@ -1,28 +1,22 @@
-## CNB2API Android 网关 v0.2.3
+## CNB2API Android 网关 v0.3.0
 
-> 上游错误处理改进：402 额度不足会立即停用并刷新额度，504 超时自动重试一次，日志带上账号与上游详情。
+> 新增 Anthropic Messages API 兼容层：同一个手机地址现在同时支持 OpenAI 与 Anthropic 客户端。
 
-### 本版修复
+### 本版新增
 
-- **402（额度不足）**：上游返回 402 时立即把该账号标记为「额度用尽」并在后台强制刷新额度，避免继续派单；所有账号都 402 时向客户端返回 **402** 和「额度不足」提示，而不是笼统的 503。
-- **504（网关超时）**：同一账号先自动重试一次，仍失败再换下一个账号；日志单独记录「上游 504 超时」。
-- **日志更利于排查**：转发失败日志现在包含账号名、上游状态码和上游响应正文摘要，例如 `转发失败 /v1/chat/completions · [blueandgreen | GPU.3/api] upstream 402 · [EXCEEDING_LIMIT]`。
+- **Anthropic Messages API**：`POST /v1/messages`（含流式 SSE）会自动转换为上游 OpenAI 格式，再把响应转回 Anthropic 格式。
+  - `claude-*` 模型名自动映射到设置页配置的模型；也可直接填配置里的模型名。
+  - 支持 `system`、`max_tokens`、`temperature`、`top_p`、`stop_sequences`、`stream`。
+  - 文本与图片（base64 / URL）消息块会转换；`tool_use` / `tool_result` 目前降级为文本占位。
+  - 错误响应也使用 Anthropic 的 `{"type":"error","error":{...}}` 结构。
+- Anthropic SDK 使用：`ANTHROPIC_BASE_URL=http://<手机IP>:41729`；自定义客户端填 `http://<手机IP>:41729/v1/messages`，`x-api-key` 填网关密钥。
 
-### 继承自 0.2.2
+### 继承自 0.2.x
 
-- 关于页（第 5 个页签）与浅色「C + 节点」应用图标
-- 通知栏统一使用应用图标、点击通知回到 App、只显示一个图标
-- 地址跟随、连接失败快速恢复、日志去重
-
-### 核心能力
-
-- 固定地址 OpenAI 兼容网关 `http://<手机IP>:41729/v1`，客户端只配置一次
-- 多账号按可用性择优；上游 401/402/429/5xx 同请求内自动换号
-- 保底线硬停 / 警戒线提示；额度含冻结账目，`remain` 为真实可用
-- 工作区地址跟随与自动启动；前台服务保证锁屏/切后台后继续运行
-- iOS 风格界面，支持左右滑动切页、底栏排序与主题自定义
-- 本地与 WebDAV 备份（scrypt + AES-256-GCM，兼容 DSH 插件格式）
-- Keystore 加密存储令牌 / PROXY_KEY，`allowBackup=false`
+- OpenAI 兼容网关：`/v1/models`、`/v1/chat/completions`、其它 `/v1/*` 原样转发
+- 多账号择优、失败换号、402/504 处理与额度刷新
+- 关于页（第 5 个页签）、浅色「C + 节点」应用图标、通知栏图标统一与点击跳转
+- 前台服务、地址跟随、备份与还原、Keystore 加密存储
 
 ### 安装
 
@@ -30,10 +24,9 @@
 
 ```bash
 ./gradlew :app:assembleRelease
-# 产物：app/build/outputs/apk/release/app-release.apk
 ```
 
-设备需 Android 8.0（API 26）及以上；首次启动会申请通知权限并拉起前台服务。
+设备需 Android 8.0（API 26）及以上。
 
 ### 签名
 

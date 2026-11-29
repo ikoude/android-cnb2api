@@ -36,6 +36,18 @@ API Key  : 设置页显示的访问密钥（默认 sk-cnb2api-android，建议�
 Model    : deepseek-v4.1-flash（或设置页里的模型清单）
 ```
 
+### Anthropic 客户端
+
+同一地址也提供 Anthropic Messages API 兼容：`POST /v1/messages`（含流式 SSE）。
+网关会把 Anthropic 请求转换成上游 OpenAI 格式，再把响应转回 Anthropic 格式。
+
+- Anthropic SDK：`ANTHROPIC_BASE_URL=http://<手机IP>:41729`（SDK 会自动拼 `/v1/messages`）
+- 自定义客户端：接口地址填 `http://<手机IP>:41729/v1/messages`
+- API Key：设置页显示的网关密钥，通过 `x-api-key` 传递
+- Model：填 `claude-*` 会自动映射到设置页配置的模型（如 `deepseek-v4.1-flash`）；也可直接填配置的模型名
+
+工具调用（tool_use/tool_result）目前降级为文本占位，尚不做完整协议转换。
+
 IP 显示与设置是**单向决定关系**：设置里的监听方式决定网关绑定到哪个地址族，仪表盘只列该方式下真正可达的地址——
 - 仅本机（127.0.0.1）：只显示 `http://127.0.0.1:端口/v1`
 - 所有地址（双栈 `::`）：默认显示本机 + Wi‑Fi/以太网 IPv4/IPv6（标「主」）；缺少局域网时用移动数据 IPv6 兜底，其余移动数据/副网卡地址归入「查看全部地址」。IPv6 为全局地址，是否可被外部访问取决于运营商、路由器与防火墙，不承诺可反连
