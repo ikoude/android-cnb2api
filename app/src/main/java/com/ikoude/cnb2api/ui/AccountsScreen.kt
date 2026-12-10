@@ -16,9 +16,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,12 +37,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -169,6 +177,59 @@ fun AccountsScreen(vm: MainViewModel) {
     )
 }
 
+@Composable
+private fun WizardField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    secure: Boolean = false,
+    keyboardType: KeyboardType = KeyboardType.Text,
+) {
+    val p = LocalIos.current
+    val clipboard = LocalClipboardManager.current
+    var visible by remember { mutableStateOf(!secure) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.weight(1f))
+            if (secure) {
+                Text(
+                    if (visible) "隐藏" else "显示", style = IosText.caption(), color = p.blue,
+                    modifier = Modifier.clickable { visible = !visible }.padding(horizontal = 6.dp, vertical = 4.dp),
+                )
+            }
+            Text(
+                "粘贴", style = IosText.caption(), color = p.blue,
+                modifier = Modifier.clickable {
+                    clipboard.getText()?.text?.let { if (it.isNotBlank()) onValueChange(it) }
+                }.padding(horizontal = 6.dp, vertical = 4.dp),
+            )
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            singleLine = true,
+            textStyle = IosText.body().copy(color = p.label),
+            cursorBrush = SolidColor(p.blue),
+            visualTransformation = if (secure && !visible) PasswordVisualTransformation() else VisualTransformation.None,
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            decorationBox = { inner ->
+                Box(Modifier.fillMaxWidth()) {
+                    if (value.isEmpty()) {
+                        Text(placeholder, style = IosText.body().copy(color = p.tertiaryLabel), maxLines = 1)
+                    }
+                    inner()
+                }
+            },
+        )
+        HorizontalDivider(
+            color = p.separator, thickness = 0.5.dp,
+            modifier = Modifier.padding(top = 8.dp, bottom = 8.dp),
+        )
+    }
+}
+
 private data class ScopeRow(
     val scope: String,
     val desc: String,
@@ -187,11 +248,26 @@ private fun PermissionTable(scopeMissing: List<String>, repoScopeMissing: List<S
         ScopeRow("repo-cnb-detail:r", "工作区详情，取地址更快", false),
         ScopeRow("group-resource:r", "组织额度 / 核时", false),
     )
+    var expanded by rememberSaveable { mutableStateOf(false) }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.fill).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text("权限表", style = IosText.caption(), color = p.secondaryLabel)
+        Row(
+            Modifier.fillMaxWidth().clickable { expanded = !expanded },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("权限表", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.weight(1f))
+            Text(if (expanded) "收起" else "展开", style = IosText.caption(), color = p.blue)
+        }
+        if (!expanded) {
+            val missingCount = rows.count { it.scope in scopeMissing || it.scope in repoScopeMissing }
+            Text(
+                if (missingCount > 0) "$missingCount 项缺失 · 点展开查看" else "共 ${rows.size} 项 · 点展开查看",
+                style = IosText.caption(), color = if (missingCount > 0) p.red else p.secondaryLabel,
+            )
+            return@Column
+        }
         rows.forEach { row ->
             val missing = row.scope in scopeMissing || row.scope in repoScopeMissing
             val status = row.statusOverride ?: when {
@@ -364,7 +440,7 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
                 when (step) {
                     1 -> {
                         Text("粘贴 CNB 访问令牌（不以 sk- 开头）", style = IosText.footnote(), color = p.secondaryLabel)
-                        IosFieldRow("令牌", token, { token = it; message = "" }, "访问令牌", secure = true, showDivider = false, labelWidth = null, contentPadding = 0.dp, placeholderCentered = true)
+                        WizardField("令牌", token, { token = it; message = "" }, "粘贴访问令牌", secure = true)
                         PermissionTable(scopeMissing, repoScopeMissing, verified = step > 1)
                     }
                     2 -> {
@@ -401,8 +477,8 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
                                 style = IosText.caption(), color = p.red)
                         }
                         PermissionTable(scopeMissing, repoScopeMissing, verified = true)
-                        IosFieldRow("PROXY_KEY", proxyKey, { proxyKey = it }, "sk-...", secure = true, labelWidth = null, contentPadding = 0.dp, placeholderCentered = true)
-                        IosFieldRow("分支", branch, { branch = it }, "留空用全局", showDivider = false, labelWidth = null, contentPadding = 0.dp, placeholderCentered = true)
+                        WizardField("PROXY_KEY", proxyKey, { proxyKey = it }, "sk-...", secure = true)
+                        WizardField("分支", branch, { branch = it }, "留空用全局（main）")
                         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.fill).padding(10.dp)) {
                             Text("即将添加", style = IosText.caption(), color = p.secondaryLabel)
                             Text(finalRepo(), style = IosText.body(), color = p.label)
