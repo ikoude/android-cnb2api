@@ -194,6 +194,7 @@ object Backup {
         put("hiddenTabs", s.hiddenTabs)
         put("routing", s.routing)
         put("onRateLimit", s.onRateLimit)
+        put("autoBackupEveryHours", s.autoBackupEveryHours)
     }
 
     private fun parseSettings(o: JSONObject): AppSettings {
@@ -222,6 +223,7 @@ object Backup {
             hiddenTabs = o.optString("hiddenTabs", ""),
             routing = o.optString("routing", "credit").let { if (it == "order" || it == "roundRobin") it else "credit" },
             onRateLimit = if (o.optString("onRateLimit", "switch") == "stay") "stay" else "switch",
+            autoBackupEveryHours = o.optInt("autoBackupEveryHours", 0).coerceAtLeast(0),
         )
     }
 

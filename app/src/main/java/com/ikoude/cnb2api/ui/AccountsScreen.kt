@@ -2,6 +2,7 @@ package com.ikoude.cnb2api.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,8 +23,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -30,19 +34,28 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ikoude.cnb2api.R
 import com.ikoude.cnb2api.data.AccountConfig
+import com.ikoude.cnb2api.data.AccountSnapshot
 import com.ikoude.cnb2api.data.num1
 import com.ikoude.cnb2api.data.OrgOption
+import com.ikoude.cnb2api.ui.ios.IosBadge
 import com.ikoude.cnb2api.ui.ios.IosButton
 import com.ikoude.cnb2api.ui.ios.IosButtonStyle
+import com.ikoude.cnb2api.ui.ios.IosDragHandle
 import com.ikoude.cnb2api.ui.ios.IosFieldRow
 import com.ikoude.cnb2api.ui.ios.IosIconButton
 import com.ikoude.cnb2api.ui.ios.IosLargeTitle
+import com.ikoude.cnb2api.ui.ios.IosSection
 import com.ikoude.cnb2api.ui.ios.IosText
 import com.ikoude.cnb2api.ui.ios.LocalIos
 import com.ikoude.cnb2api.vm.MainViewModel
@@ -55,6 +68,7 @@ fun AccountsScreen(vm: MainViewModel) {
     val p = LocalIos.current
     var showAdd by rememberSaveable { mutableStateOf(false) }
     var expandedIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    var reorderMode by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(focusId) {
         if (focusId != null) {
@@ -70,11 +84,18 @@ fun AccountsScreen(vm: MainViewModel) {
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IosLargeTitle("账号", modifier = Modifier.weight(1f))
+            if (s.accounts.isNotEmpty()) {
+                Text(
+                    if (reorderMode) "完成" else "排序",
+                    style = IosText.caption(), color = p.blue,
+                    modifier = Modifier.clickable { reorderMode = !reorderMode }.padding(horizontal = 8.dp, vertical = 6.dp),
+                )
+            }
             IosIconButton(R.drawable.ic_refresh, "刷新全部", onClick = { vm.refreshAll() })
             Spacer(Modifier.width(8.dp))
             IosIconButton(R.drawable.ic_add, "添加账号", onClick = { showAdd = true })
         }
-        if (s.accounts.isNotEmpty()) {
+        if (s.accounts.isNotEmpty() && !reorderMode) {
             val allOpen = s.accounts.all { it.identity in expandedIds }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 2.dp),
@@ -101,7 +122,9 @@ fun AccountsScreen(vm: MainViewModel) {
             vm.saveAccounts(list)
         }
         // 显示配置顺序（与「按顺序」策略/失败兜底顺序一致），支持上下移动。
-        s.accounts.forEach { a ->
+        if (reorderMode) {
+            AccountReorderCard(vm, s.accounts)
+        } else s.accounts.forEach { a ->
             val isOpen = a.identity in expandedIds
             AccountCard(
                 a = a,
@@ -133,6 +156,121 @@ fun AccountsScreen(vm: MainViewModel) {
         onDismiss = { showAdd = false },
         onSaved = { id -> expandedIds = expandedIds + id },
     )
+}
+
+@Composable
+private fun PermissionTable(scopeMissing: List<String>, repoScopeMissing: List<String>, verified: Boolean) {
+    val p = LocalIos.current
+    val rows = listOf(
+        Triple("account-profile:r", "登录校验、显示用户名（必需）", true),
+        Triple("account-engage:r", "列出工作区/仓库/组织（必需）", true),
+        Triple("repo-cnb-trigger:r", "读启动日志取地址（必需；自动启动用 :rw）", true),
+        Triple("group-resource:r", "组织额度（可选）", false),
+        Triple("repo-cnb-detail:r", "工作区详情，取地址更快（可选）", false),
+    )
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.fill).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text("权限表", style = IosText.caption(), color = p.secondaryLabel)
+        rows.forEach { (scope, desc, required) ->
+            val missing = scope in scopeMissing || scope in repoScopeMissing
+            val status = when {
+                missing -> "缺失"
+                !verified -> "待验证"
+                else -> "已具备/待仓库校验"
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(scope, style = IosText.mono(), color = p.label, modifier = Modifier.weight(1f))
+                IosBadge(status, if (missing) p.red else if (!verified) p.gray else p.green)
+            }
+            Text((if (required) "必需 · " else "可选 · ") + desc, style = IosText.caption(), color = p.secondaryLabel)
+        }
+    }
+}
+
+@Composable
+private fun AccountReorderCard(vm: MainViewModel, accounts: List<AccountSnapshot>) {
+    val p = LocalIos.current
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val rowHeight = with(density) { 56.dp.toPx() }
+    val itemsState = rememberUpdatedState(accounts)
+    var draggingId by remember { mutableStateOf<String?>(null) }
+    var dragY by remember { mutableFloatStateOf(0f) }
+    var dropIndex by remember { mutableIntStateOf(-1) }
+
+    IosSection(header = "账号顺序", footer = "长按右侧把手拖动；松手后保存顺序，影响「按顺序」策略与失败兜底。") {
+        accounts.forEachIndexed { index, a ->
+            Column {
+                if (draggingId != null && draggingId != a.identity && dropIndex == index) {
+                    Box(Modifier.fillMaxWidth().height(2.dp).background(p.blue))
+                }
+                Row(
+                    Modifier.fillMaxWidth().height(56.dp)
+                        .graphicsLayer {
+                            val active = draggingId == a.identity
+                            val scale = if (active) 1.03f else 1f
+                            scaleX = scale; scaleY = scale
+                            shadowElevation = if (active) 12.dp.toPx() else 0f
+                            translationY = if (active) dragY.coerceIn(-rowHeight * 3, rowHeight * 3) else 0f
+                        }
+                        .background(if (draggingId == a.identity) p.card else p.card.copy(alpha = 0.6f))
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(a.label, style = IosText.body(), color = p.label, modifier = Modifier.weight(1f), maxLines = 1)
+                    if (draggingId == a.identity) IosBadge("拖动中", p.blue)
+                    Box(
+                        Modifier.size(36.dp).pointerInput(a.identity) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = {
+                                    draggingId = a.identity
+                                    dragY = 0f
+                                    dropIndex = itemsState.value.indexOfFirst { it.identity == a.identity }
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                },
+                                onDragEnd = {
+                                    val current = itemsState.value
+                                    val from = current.indexOfFirst { it.identity == a.identity }
+                                    if (from >= 0 && dropIndex in current.indices && dropIndex != from) {
+                                        val list = vm.manager.accounts().toMutableList()
+                                        val fromAcc = list.indexOfFirst { acc ->
+                                            "${com.ikoude.cnb2api.core.Monitor.fingerprint(acc.token)}@${acc.normalizedRepo}" == a.identity
+                                        }
+                                        if (fromAcc >= 0 && dropIndex in list.indices) {
+                                            val item = list.removeAt(fromAcc)
+                                            list.add(dropIndex, item)
+                                            vm.saveAccounts(list)
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            vm.notify("顺序已调整")
+                                        }
+                                    }
+                                    draggingId = null; dragY = 0f; dropIndex = -1
+                                },
+                                onDragCancel = { draggingId = null; dragY = 0f; dropIndex = -1 },
+                            ) { change, amount ->
+                                change.consume()
+                                dragY += amount.y
+                                val current = itemsState.value
+                                val from = current.indexOfFirst { it.identity == a.identity }
+                                if (from >= 0) {
+                                    val steps = kotlin.math.round(dragY / rowHeight).toInt()
+                                    dropIndex = (from + steps).coerceIn(0, current.lastIndex)
+                                }
+                            }
+                        },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        IosDragHandle()
+                    }
+                }
+                if (index != accounts.lastIndex) {
+                    androidx.compose.material3.HorizontalDivider(color = p.separator, thickness = 0.5.dp, modifier = Modifier.padding(start = 14.dp))
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -206,8 +344,7 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
                     1 -> {
                         Text("粘贴 CNB 访问令牌（不以 sk- 开头）", style = IosText.footnote(), color = p.secondaryLabel)
                         IosFieldRow("令牌", token, { token = it; message = "" }, "访问令牌", secure = true, showDivider = false)
-                        Text("必需权限：account-profile:r、account-engage:r、repo-cnb-trigger:r（要自动启动则用 :rw）\n可选：group-resource:r（额度）、repo-cnb-detail:r（更快取地址）",
-                            style = IosText.caption(), color = p.secondaryLabel)
+                        PermissionTable(scopeMissing, repoScopeMissing, verified = step > 1)
                     }
                     2 -> {
                         Text("选择组织（来自令牌可访问的列表）", style = IosText.footnote(), color = p.secondaryLabel)
@@ -242,6 +379,7 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
                             Text("仓库权限缺失：${repoScopeMissing.joinToString("、")} · 缺少 repo-cnb-trigger:r 时无法取地址",
                                 style = IosText.caption(), color = p.red)
                         }
+                        PermissionTable(scopeMissing, repoScopeMissing, verified = true)
                         IosFieldRow("PROXY_KEY", proxyKey, { proxyKey = it }, "sk-...", secure = true)
                         IosFieldRow("分支", branch, { branch = it }, "留空用全局", showDivider = false)
                         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.fill).padding(10.dp)) {
