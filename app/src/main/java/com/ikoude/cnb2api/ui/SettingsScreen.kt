@@ -319,7 +319,10 @@ fun SettingsScreen(vm: MainViewModel) {
                     IosButton("启动网关", IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) { vm.startService() }
                 }
             }
-            IosButton("后台保活设置", IosButtonStyle.TINTED, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
+            IosButton(
+                "后台保活设置", IosButtonStyle.TINTED,
+                modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 0.dp, bottom = 14.dp),
+            ) {
                 context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
             }
         }
