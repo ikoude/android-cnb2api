@@ -237,8 +237,7 @@ fun DashboardScreen(vm: MainViewModel) {
                         if (totalCredit?.exhausted == true) "总额度已用尽" else "总额度可用",
                         style = IosText.headline(), color = p.label, modifier = Modifier.weight(1f),
                     )
-                    Text("${s.accounts.count { it.usable }}/${s.accounts.size} 可用",
-                        style = IosText.caption(), color = p.secondaryLabel)
+                    IosBadge("${s.accounts.count { it.usable }}/${s.accounts.size} 可用", p.blue)
                     Text(
                         if (diagBusy) "自检中" else "自检",
                         style = IosText.caption(), color = p.blue,
