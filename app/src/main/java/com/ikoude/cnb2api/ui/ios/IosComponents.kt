@@ -353,6 +353,7 @@ fun IosFieldRow(
     keyboardType: KeyboardType = KeyboardType.Text,
     secure: Boolean = false,
     showDivider: Boolean = true,
+    labelWidth: Dp? = 92.dp,
 ) {
     val p = LocalIos.current
     Column {
@@ -360,7 +361,11 @@ fun IosFieldRow(
             Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(label, style = IosText.body(), color = p.label, modifier = Modifier.width(92.dp))
+            Text(
+                label, style = IosText.body(), color = p.label,
+                modifier = if (labelWidth != null) Modifier.width(labelWidth) else Modifier,
+            )
+            if (labelWidth == null) Spacer(Modifier.width(10.dp))
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
