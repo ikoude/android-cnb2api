@@ -19,7 +19,7 @@ object QuotaMath {
         val totalText = num1(credit.total).toDoubleOrNull() ?: return null
         val consumedText = num1(consumed).toDoubleOrNull() ?: return null
         val remainText = num1((totalText - consumedText).coerceAtLeast(0.0))
-        val percent = (consumed / credit.total * 100)
+        val percent = (consumed / credit.total * 100).coerceIn(0.0, 100.0)
         return mapOf(
             "account" to account,
             "unit" to "cr",

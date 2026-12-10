@@ -123,8 +123,14 @@ class AccountManager(private val store: SecureStore) {
 
     /** 仅更新设置并落盘，不重建监视器（避免每次微调都触发一轮工作区巡检）。 */
     fun updateSettingsOnly(next: AppSettings) {
+        val old = settings
         settings = next
         store.saveSettings(next)
+        // 巡检间隔改动即时生效（否则要等旧间隔跑完才换节奏）。
+        if (old.checkSeconds != next.checkSeconds) {
+            stopPolling()
+            startPolling()
+        }
     }
 
     fun accounts(): List<AccountConfig> = monitors.map { it.account }
@@ -154,7 +160,12 @@ class AccountManager(private val store: SecureStore) {
      */
     fun pickUsable(advance: Boolean = true): Monitor? {
         val floor = settings.creditFloorPercent
-        val (chosen, last) = AccountPicker.pickByRouting(monitors, floor, settings.routing, rrLast)
+        // 轮流策略跳过正在冷却的账号（全冷却时退回全体），避免游标推进到没被服务的账号。
+        val pool = if (settings.routing == "roundRobin") {
+            val fresh = monitors.filter { m -> cooldownOf(m).first == 0L }
+            if (fresh.isNotEmpty()) fresh else monitors
+        } else monitors
+        val (chosen, last) = AccountPicker.pickByRouting(pool, floor, settings.routing, rrLast)
         if (advance && settings.routing == "roundRobin" && last.isNotBlank()) rrLast = last
         return chosen
     }
