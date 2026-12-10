@@ -7,6 +7,7 @@ import com.ikoude.cnb2api.data.AppSettings
 import com.ikoude.cnb2api.data.Bucket
 import com.ikoude.cnb2api.data.Ledger
 import com.ikoude.cnb2api.data.isOrgName
+import com.ikoude.cnb2api.data.monthPeriod
 import com.ikoude.cnb2api.data.normalizeRepo
 import com.ikoude.cnb2api.net.CnbClient
 import org.junit.Assert.assertEquals
@@ -24,6 +25,16 @@ class AddressAndRoutingTest {
         assertEquals("acme/gw", normalizeRepo("https://cnb.cool/acme/gw/-/tree/main"))
         assertEquals("acme", normalizeRepo("acme/"))
         assertEquals("bare", normalizeRepo("bare"))
+    }
+
+    @Test
+    fun monthPeriodCountsNaturalMonthEnd() {
+        val dec10 = java.time.Instant.parse("2026-12-10T04:00:00Z").toEpochMilli()
+        val p1 = monthPeriod(dec10)
+        assertEquals("2027-01-01", p1.resetDate)
+        assertEquals(21, p1.daysLeft)
+        val dec31 = java.time.Instant.parse("2026-12-31T04:00:00Z").toEpochMilli()
+        assertEquals(0, monthPeriod(dec31).daysLeft)
     }
 
     @Test

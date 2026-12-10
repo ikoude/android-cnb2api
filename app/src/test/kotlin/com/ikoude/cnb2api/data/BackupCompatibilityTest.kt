@@ -30,6 +30,17 @@ class BackupCompatibilityTest {
     }
 
     @Test
+    fun settingsRoundTripKeepsRoutingAndBackupInterval() {
+        val settings = AppSettings(routing = "order", onRateLimit = "stay", autoBackupEveryHours = 6)
+        val doc = Backup.export("settings", emptyList(), settings, "")
+        val parsed = Backup.parse(doc, "")
+        val s = parsed.settings!!
+        assertEquals("order", s.routing)
+        assertEquals("stay", s.onRateLimit)
+        assertEquals(6, s.autoBackupEveryHours)
+    }
+
+    @Test
     fun plainRoundTripKeepsSettingsAndAccounts() {
         val accounts = listOf(AccountConfig(token = "t", repo = "Org/Repo", proxyKey = "sk-x"))
         val settings = AppSettings(models = "m1,m2", checkSeconds = 99, lowCreditMessage = "hi")

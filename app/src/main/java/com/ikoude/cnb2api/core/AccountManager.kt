@@ -235,42 +235,53 @@ class AccountManager(private val store: SecureStore) {
                 checks.put(JSONObject().put("key", key).put("ok", ok ?: JSONObject.NULL).put("detail", detail))
             }
             // 令牌
+            var tokenValid: Boolean? = null
             try {
                 val name = cnb.whoAmIStrict(m.account.token)
+                tokenValid = true
                 check("token", true, "令牌有效" + if (name.isNotBlank()) " · $name" else "")
             } catch (e: ApiException) {
+                tokenValid = if (e.status == 401) false else null
                 check("token", if (e.status == 401) false else null,
                     if (e.status == 401) "令牌无效或已过期" else "暂时无法连接 CNB · ${e.message}")
             } catch (e: Exception) {
+                tokenValid = null
                 check("token", null, "暂时无法连接 CNB · ${e.message}")
             }
-            // 权限
-            try {
-                val missing = cnb.probeScopes(m.account.token, org)
-                check("scopes", missing.isEmpty(), if (missing.isEmpty()) "account-engage:r / group-resource:r 正常" else "缺少 ${missing.joinToString(", ")}")
-            } catch (e: Exception) {
-                check("scopes", null, "探测失败 · ${e.message}")
-            }
-            // 仓库
-            try {
-                val exists = cnb.repoExists(m.account.token, m.account.normalizedRepo)
-                check("repo", exists, if (exists) "仓库可访问" else "仓库不存在或令牌无权")
-            } catch (e: Exception) {
-                check("repo", null, "探测失败 · ${e.message}")
-            }
-            // 工作区
-            try {
-                val row = cnb.pickWorkspace(cnb.listWorkspaces(m.account.token, m.account.normalizedRepo))
-                val lc = cnb.lifecycleOf(row)
-                val text = when (lc) {
-                    com.ikoude.cnb2api.data.Lifecycle.RUNNING -> "运行中"
-                    com.ikoude.cnb2api.data.Lifecycle.PENDING -> "启动中"
-                    com.ikoude.cnb2api.data.Lifecycle.STOPPED -> "已停止（可点启动拉起）"
-                    com.ikoude.cnb2api.data.Lifecycle.ABSENT -> "还没有工作区"
+            if (tokenValid == true) {
+                // 权限
+                try {
+                    val missing = cnb.probeScopes(m.account.token, org)
+                    check("scopes", missing.isEmpty(), if (missing.isEmpty()) "account-engage:r / group-resource:r 正常" else "缺少 ${missing.joinToString(", ")}")
+                } catch (e: Exception) {
+                    check("scopes", null, "探测失败 · ${e.message}")
                 }
-                check("workspace", if (lc == com.ikoude.cnb2api.data.Lifecycle.RUNNING) true else "warn", text)
-            } catch (e: Exception) {
-                check("workspace", null, "查询失败 · ${e.message}")
+                // 仓库
+                try {
+                    val exists = cnb.repoExists(m.account.token, m.account.normalizedRepo)
+                    check("repo", exists, if (exists) "仓库可访问" else "仓库不存在或令牌无权")
+                } catch (e: Exception) {
+                    check("repo", null, "探测失败 · ${e.message}")
+                }
+                // 工作区
+                try {
+                    val row = cnb.pickWorkspace(cnb.listWorkspaces(m.account.token, m.account.normalizedRepo))
+                    val lc = cnb.lifecycleOf(row)
+                    val text = when (lc) {
+                        com.ikoude.cnb2api.data.Lifecycle.RUNNING -> "运行中"
+                        com.ikoude.cnb2api.data.Lifecycle.PENDING -> "启动中"
+                        com.ikoude.cnb2api.data.Lifecycle.STOPPED -> "已停止（可点启动拉起）"
+                        com.ikoude.cnb2api.data.Lifecycle.ABSENT -> "还没有工作区"
+                    }
+                    check("workspace", if (lc == com.ikoude.cnb2api.data.Lifecycle.RUNNING) true else "warn", text)
+                } catch (e: Exception) {
+                    check("workspace", null, "查询失败 · ${e.message}")
+                }
+            } else {
+                val why = if (tokenValid == false) "令牌无效，跳过" else "暂时无法确认令牌，跳过"
+                check("scopes", null, why)
+                check("repo", null, why)
+                check("workspace", null, why)
             }
             // 额度
             try {
