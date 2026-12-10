@@ -148,11 +148,14 @@ class AccountManager(private val store: SecureStore) {
 
     fun pickBest(): Monitor? = pickUsable()
 
-    /** 网关真正能派活的账号：按路由策略选择；低于保底线、不可达、额度为 0 的一律不返回。 */
-    fun pickUsable(): Monitor? {
+    /**
+     * 网关真正能派活的账号：按路由策略选择。
+     * [advance] 为 false 时只读（界面快照用），不会推进「轮流」游标——否则每秒刷新会变成实际分配。
+     */
+    fun pickUsable(advance: Boolean = true): Monitor? {
         val floor = settings.creditFloorPercent
         val (chosen, last) = AccountPicker.pickByRouting(monitors, floor, settings.routing, rrLast)
-        if (settings.routing == "roundRobin" && last.isNotBlank()) rrLast = last
+        if (advance && settings.routing == "roundRobin" && last.isNotBlank()) rrLast = last
         return chosen
     }
 
@@ -296,7 +299,7 @@ class AccountManager(private val store: SecureStore) {
     }
 
     fun snapshot(): AppSnapshot {
-        val active = pickUsable()
+        val active = pickUsable(advance = false)
         val now = System.currentTimeMillis()
         val rows = monitors.map { m ->
             val (ms, reason) = cooldownOf(m)
