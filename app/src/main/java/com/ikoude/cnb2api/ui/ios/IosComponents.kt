@@ -66,43 +66,28 @@ fun IosLargeTitle(text: String, modifier: Modifier = Modifier) {
 fun IosSection(
     header: String? = null,
     footer: String? = null,
-    collapsible: Boolean = false,
-    defaultOpen: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = LocalIos.current
-    var open by androidx.compose.runtime.saveable.rememberSaveable(header) {
-        androidx.compose.runtime.mutableStateOf(defaultOpen)
-    }
     Column(Modifier.fillMaxWidth()) {
         if (header != null) {
-            Row(
-                Modifier.fillMaxWidth()
-                    .then(if (collapsible) Modifier.clickable { open = !open } else Modifier)
-                    .padding(start = 14.dp, end = 14.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    header.uppercase(),
-                    Modifier.weight(1f),
-                    style = IosText.caption(),
-                    color = p.secondaryLabel,
-                )
-                if (collapsible) IosChevron(open)
-            }
+            Text(
+                header.uppercase(),
+                Modifier.padding(start = 14.dp, end = 14.dp, bottom = 4.dp),
+                style = IosText.caption(),
+                color = p.secondaryLabel,
+            )
         }
-        if (!collapsible || open) {
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(p.card)) {
-                content()
-            }
-            if (footer != null) {
-                Text(
-                    footer,
-                    Modifier.padding(start = 14.dp, end = 14.dp, top = 4.dp),
-                    style = IosText.caption(),
-                    color = p.secondaryLabel,
-                )
-            }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(p.card)) {
+            content()
+        }
+        if (footer != null) {
+            Text(
+                footer,
+                Modifier.padding(start = 14.dp, end = 14.dp, top = 4.dp),
+                style = IosText.caption(),
+                color = p.secondaryLabel,
+            )
         }
     }
 }
@@ -144,9 +129,9 @@ enum class IosButtonStyle { FILLED, TINTED, PLAIN, DESTRUCTIVE }
 @Composable
 fun IosButton(
     text: String,
+    modifier: Modifier = Modifier,
     style: IosButtonStyle = IosButtonStyle.TINTED,
     enabled: Boolean = true,
-    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val p = LocalIos.current
@@ -353,21 +338,14 @@ fun IosFieldRow(
     keyboardType: KeyboardType = KeyboardType.Text,
     secure: Boolean = false,
     showDivider: Boolean = true,
-    labelWidth: Dp? = 92.dp,
-    contentPadding: Dp = 14.dp,
-    placeholderCentered: Boolean = false,
 ) {
     val p = LocalIos.current
     Column {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = contentPadding, vertical = 11.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                label, style = IosText.body(), color = p.label,
-                modifier = if (labelWidth != null) Modifier.width(labelWidth) else Modifier,
-            )
-            if (labelWidth == null) Spacer(Modifier.width(10.dp))
+            Text(label, style = IosText.body(), color = p.label, modifier = Modifier.width(92.dp))
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
@@ -383,10 +361,7 @@ fun IosFieldRow(
                             Text(
                                 placeholder,
                                 Modifier.fillMaxWidth(),
-                                style = IosText.body().copy(
-                                    color = p.tertiaryLabel,
-                                    textAlign = if (placeholderCentered) TextAlign.Center else TextAlign.Start,
-                                ),
+                                style = IosText.body().copy(color = p.tertiaryLabel, textAlign = TextAlign.Start),
                                 maxLines = 1,
                             )
                         }
@@ -395,7 +370,7 @@ fun IosFieldRow(
                 },
             )
         }
-        if (showDivider) HorizontalDivider(color = p.separator, thickness = 0.5.dp, modifier = Modifier.padding(start = contentPadding))
+        if (showDivider) HorizontalDivider(color = p.separator, thickness = 0.5.dp, modifier = Modifier.padding(start = 14.dp))
     }
 }
 
@@ -421,9 +396,9 @@ fun IosDialog(
             content()
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (dismissText.isNotBlank()) {
-                    IosButton(dismissText, IosButtonStyle.PLAIN, modifier = Modifier.weight(1f)) { onDismiss() }
+                    IosButton(dismissText, style = IosButtonStyle.PLAIN, modifier = Modifier.weight(1f)) { onDismiss() }
                 }
-                IosButton(confirmText, IosButtonStyle.FILLED, modifier = Modifier.weight(1f)) { onConfirm() }
+                IosButton(confirmText, style = IosButtonStyle.FILLED, modifier = Modifier.weight(1f)) { onConfirm() }
             }
         }
     }

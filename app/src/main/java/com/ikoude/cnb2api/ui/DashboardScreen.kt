@@ -177,7 +177,7 @@ fun DashboardScreen(vm: MainViewModel) {
                                     Text(e.note, style = IosText.caption(), color = p.tertiaryLabel, maxLines = 2)
                                 }
                             }
-                            IosButton("复制", IosButtonStyle.TINTED, modifier = Modifier.width(54.dp)) {
+                            IosButton("复制", style = IosButtonStyle.TINTED, modifier = Modifier.width(54.dp)) {
                                 clipboard.setText(AnnotatedString(e.url))
                             }
                         }
@@ -207,21 +207,21 @@ fun DashboardScreen(vm: MainViewModel) {
                             style = IosText.caption(), color = p.secondaryLabel, maxLines = 1,
                         )
                     }
-                    IosButton(if (showKey) "隐藏" else "显示", IosButtonStyle.PLAIN, modifier = Modifier.width(46.dp)) {
+                    IosButton(if (showKey) "隐藏" else "显示", style = IosButtonStyle.PLAIN, modifier = Modifier.width(46.dp)) {
                         showKey = !showKey
                     }
-                    IosButton("复制", IosButtonStyle.TINTED, modifier = Modifier.width(52.dp)) {
+                    IosButton("复制", style = IosButtonStyle.TINTED, modifier = Modifier.width(52.dp)) {
                         clipboard.setText(AnnotatedString(s.stats.key))
                     }
                 }
                 HorizontalDivider(color = p.separator, thickness = 0.5.dp, modifier = Modifier.padding(start = 14.dp))
                 Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (s.stats.listening) {
-                        IosButton("停止", IosButtonStyle.DESTRUCTIVE, modifier = Modifier.weight(1f)) { vm.stopService() }
+                        IosButton("停止", style = IosButtonStyle.DESTRUCTIVE, modifier = Modifier.weight(1f)) { vm.stopService() }
                     } else {
-                        IosButton("启动", IosButtonStyle.FILLED, modifier = Modifier.weight(1f)) { vm.startService() }
+                        IosButton("启动", style = IosButtonStyle.FILLED, modifier = Modifier.weight(1f)) { vm.startService() }
                     }
-                    IosButton("刷新", IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) { vm.refreshAll() }
+                    IosButton("刷新", style = IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) { vm.refreshAll() }
                 }
             }
         }
@@ -471,7 +471,7 @@ fun AccountCard(
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
-                            IosButton("复制", IosButtonStyle.TINTED, modifier = Modifier.width(54.dp)) {
+                            IosButton("复制", style = IosButtonStyle.TINTED, modifier = Modifier.width(54.dp)) {
                                 clipboard.setText(AnnotatedString(a.url))
                             }
                         }
@@ -483,11 +483,11 @@ fun AccountCard(
             HorizontalDivider(color = p.separator, thickness = 0.5.dp)
             Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (a.canStart) {
-                    IosButton("启动", IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) { vm.startAccount(a.identity) }
+                    IosButton("启动", style = IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) { vm.startAccount(a.identity) }
                 }
-                IosButton("刷新", IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) { vm.refreshAccount(a.identity) }
+                IosButton("刷新", style = IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) { vm.refreshAccount(a.identity) }
                 if (onDelete != null) {
-                    IosButton("删除", IosButtonStyle.DESTRUCTIVE, modifier = Modifier.weight(1f)) { onDelete() }
+                    IosButton("删除", style = IosButtonStyle.DESTRUCTIVE, modifier = Modifier.weight(1f)) { onDelete() }
                 }
             }
         }

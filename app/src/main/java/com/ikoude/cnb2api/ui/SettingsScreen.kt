@@ -314,13 +314,13 @@ fun SettingsScreen(vm: MainViewModel) {
             HorizontalDivider(color = p.separator, thickness = 0.5.dp, modifier = Modifier.padding(start = 14.dp))
             Row(Modifier.fillMaxWidth().padding(14.dp)) {
                 if (s.stats.listening) {
-                    IosButton("停止网关", IosButtonStyle.DESTRUCTIVE, modifier = Modifier.weight(1f)) { vm.stopService() }
+                    IosButton("停止网关", style = IosButtonStyle.DESTRUCTIVE, modifier = Modifier.weight(1f)) { vm.stopService() }
                 } else {
-                    IosButton("启动网关", IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) { vm.startService() }
+                    IosButton("启动网关", style = IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) { vm.startService() }
                 }
             }
             IosButton(
-                "后台保活设置", IosButtonStyle.TINTED,
+                "后台保活设置", style = IosButtonStyle.TINTED,
                 modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 0.dp, bottom = 14.dp),
             ) {
                 context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
@@ -401,7 +401,7 @@ fun SettingsScreen(vm: MainViewModel) {
                 )
                 IosFieldRow("备份口令", backupPassword, { backupPassword = it; autosave() }, "留空则明文", secure = true)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    IosButton("导出备份", IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) {
+                    IosButton("导出备份", style = IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) {
                         pendingExport = try {
                             Backup.export(listOf("accounts", "settings", "all")[backupScope],
                                 vm.manager.accounts(), currentSettings(), backupPassword)
@@ -410,7 +410,7 @@ fun SettingsScreen(vm: MainViewModel) {
                         }
                         if (pendingExport.isNotBlank()) exportLauncher.launch("cnb2api-backup.json")
                     }
-                    IosButton("导入备份", IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) {
+                    IosButton("导入备份", style = IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) {
                         importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                     }
                 }
@@ -425,9 +425,9 @@ fun SettingsScreen(vm: MainViewModel) {
                     trailing = { IosSwitch(autoBackup) { autoBackup = it } },
                 )
                 IosFieldRow("定时备份间隔", autoBackupEveryHours, { autoBackupEveryHours = it; autosave() }, "小时，0 关闭", keyboardType = KeyboardType.Number)
-                IosButton("保存 WebDAV", IosButtonStyle.TINTED, modifier = Modifier.fillMaxWidth()) { commitWebDav() }
+                IosButton("保存 WebDAV", style = IosButtonStyle.TINTED, modifier = Modifier.fillMaxWidth()) { commitWebDav() }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    IosButton("上传备份", IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) {
+                    IosButton("上传备份", style = IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) {
                         val sc = listOf("accounts", "settings", "all")[backupScope]
                         commitWebDav(false)
                         val doc = try {
@@ -443,7 +443,7 @@ fun SettingsScreen(vm: MainViewModel) {
                             }
                         }
                     }
-                    IosButton("下载备份", IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) {
+                    IosButton("下载备份", style = IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) {
                         commitWebDav(false)
                         scope.launch {
                             runCatching {

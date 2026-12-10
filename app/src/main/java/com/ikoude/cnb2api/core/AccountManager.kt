@@ -126,8 +126,8 @@ class AccountManager(private val store: SecureStore) {
         val old = settings
         settings = next
         store.saveSettings(next)
-        // 巡检间隔改动即时生效（否则要等旧间隔跑完才换节奏）。
-        if (old.checkSeconds != next.checkSeconds) {
+        // 巡检间隔改动即时生效，但只在网关运行时重建；否则会在网关关闭时凭空拉起后台巡检。
+        if (old.checkSeconds != next.checkSeconds && pollJob?.isActive == true) {
             stopPolling()
             startPolling()
         }
@@ -152,12 +152,11 @@ class AccountManager(private val store: SecureStore) {
         pollJob = null
     }
 
-    fun pickBest(): Monitor? = pickUsable()
-
     /**
      * 网关真正能派活的账号：按路由策略选择。
      * [advance] 为 false 时只读（界面快照用），不会推进「轮流」游标——否则每秒刷新会变成实际分配。
      */
+    @Synchronized
     fun pickUsable(advance: Boolean = true): Monitor? {
         val floor = settings.creditFloorPercent
         // 轮流策略跳过正在冷却的账号（全冷却时退回全体），避免游标推进到没被服务的账号。

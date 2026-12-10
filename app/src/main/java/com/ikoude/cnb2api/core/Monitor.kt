@@ -297,7 +297,9 @@ class Monitor(
         synchronized(creditHistory) {
             val last = creditHistory.lastOrNull()
             if (last != null && last.total == total && now - last.at < 5 * 60 * 1000L) {
-                creditHistory[creditHistory.size - 1] = CreditSample(now, total, remain)
+                // 保留原采样时间，只刷新数值。若把 at 改成 now，最小间隔会被不断重置，
+                // 趋势将永远只有一个点。
+                creditHistory[creditHistory.size - 1] = CreditSample(last.at, total, remain)
                 return
             }
             creditHistory.add(CreditSample(now, total, remain))

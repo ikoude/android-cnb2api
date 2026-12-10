@@ -226,6 +226,8 @@ class GatewayServer(
     override fun serve(session: IHTTPSession): Response {
         val method = session.method?.name ?: "GET"
         val uri = session.uri ?: "/"
+        val rawQuery = session.queryParameterString?.trim().orEmpty()
+        val forwardUri = if (rawQuery.isBlank()) uri else "$uri?$rawQuery"
         val peer = try { session.remoteIpAddress ?: "" } catch (e: Exception) { "" }
         if (uri.startsWith("/v1/")) manager.log("请求 $method $uri · $peer", LogLevel.INFO)
 
@@ -267,7 +269,7 @@ class GatewayServer(
             }
         }
 
-        if ((uri == "/v1/models" || uri == "/v1/models") && method == "GET") {
+        if (uri == "/v1/models" && method == "GET") {
             return json(Response.Status.OK, modelsJson())
         }
 
@@ -278,7 +280,7 @@ class GatewayServer(
             return json(Response.Status.NOT_FOUND, JSONObject().put("ok", false).put("reason", "not found"))
         }
 
-        return forward(session, method, uri)
+        return forward(session, method, forwardUri)
     }
 
     // ---------- 鉴权 ----------
@@ -499,16 +501,18 @@ class GatewayServer(
         val connectFailed = lastMessage.contains("连接上游失败")
         val outStatus = when {
             lastStatus == 402 -> statusOf(402)
-            lastStatus in 400..499 && lastStatus != 401 && lastStatus != 403 -> statusOf(lastStatus)
+            lastStatus == 401 || lastStatus == 403 -> statusOf(lastStatus)
+            lastStatus in 400..499 -> statusOf(lastStatus)
             else -> Response.Status.SERVICE_UNAVAILABLE
         }
-        val reason = if (lastStatus == 402) {
-            "cnb2api 额度不足 · 所有可用账号均返回 402" + detailSuffix
-        } else {
-            "cnb2api 不可用 · $lastMessage" + detailSuffix
+        val reason = when {
+            lastStatus == 402 -> "cnb2api 额度不足 · 所有可用账号均返回 402" + detailSuffix
+            lastStatus == 401 || lastStatus == 403 -> "上游拒绝 · PROXY_KEY 无效或无权（$lastStatus）" + detailSuffix
+            else -> "cnb2api 不可用 · $lastMessage" + detailSuffix
         }
         val hint = when {
             lastStatus == 402 -> "AI credits 已用尽 · 补足额度或更换账号/组织后再试"
+            lastStatus == 401 || lastStatus == 403 -> "检查账号的 PROXY_KEY 是否正确、是否属于该仓库，或更换账号"
             connectFailed -> "上游工作区可能正在重启或手机网络不通 · 稍等几秒重试，或在账号页点「刷新」重新获取地址"
             else -> "检查令牌权限 account-engage:r 与 repo-cnb-trigger:r，或补足额度"
         }
@@ -543,7 +547,7 @@ class GatewayServer(
             openai.toString().toByteArray(Charsets.UTF_8), "application/json; charset=utf-8",
         )
         if (resp.status.requestStatus != 200) {
-            val detail = readResponseText(resp)
+            val detail = readErrorText(resp)
             return json(resp.status, JSONObject().put("type", "error")
                 .put("error", JSONObject().put("type", "invalid_request_error")
                     .put("message", detail.ifBlank { "upstream ${resp.status.requestStatus}" })))
@@ -555,9 +559,25 @@ class GatewayServer(
         return anthropicSse(source, shownModel)
     }
 
+    /** 成功响应必须完整读取（尤其非流式 Anthropic），不能截断。 */
     private fun readResponseText(r: Response): String {
         val stream = r.data ?: return ""
         return stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+    }
+
+    /** 仅用于错误详情展示：限制长度，避免异常大响应占内存。 */
+    private fun readErrorText(r: Response, max: Int = 256 * 1024): String {
+        val stream = r.data ?: return ""
+        return stream.bufferedReader(Charsets.UTF_8).use { br ->
+            val sb = StringBuilder()
+            val buf = CharArray(4096)
+            while (sb.length < max) {
+                val n = br.read(buf, 0, minOf(buf.size, max - sb.length))
+                if (n < 0) break
+                sb.append(buf, 0, n)
+            }
+            sb.toString()
+        }
     }
 
     /** OpenAI SSE → Anthropic SSE；在后台线程逐行转换，保持流式。 */

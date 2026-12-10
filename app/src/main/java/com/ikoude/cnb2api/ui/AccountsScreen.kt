@@ -52,7 +52,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -87,7 +86,7 @@ fun AccountsScreen(vm: MainViewModel) {
     val p = LocalIos.current
     var showAdd by rememberSaveable { mutableStateOf(false) }
     var expandedIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    var reorderMode by rememberSaveable { mutableStateOf(false) }
+    var reorderMode by remember { mutableStateOf(false) }
 
     LaunchedEffect(focusId) {
         if (focusId != null) {
@@ -250,7 +249,7 @@ private data class ScopeRow(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PermissionTable(scopeMissing: List<String>, repoScopeMissing: List<String>, verified: Boolean) {
+private fun PermissionTable(scopeMissing: List<String>, repoScopeMissing: List<String>?, verified: Boolean) {
     val p = LocalIos.current
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
@@ -266,7 +265,7 @@ private fun PermissionTable(scopeMissing: List<String>, repoScopeMissing: List<S
     var userExpanded by rememberSaveable { mutableStateOf(false) }
     val imeVisible = WindowInsets.isImeVisible
     val expanded = userExpanded && !imeVisible
-    val missingCount = rows.count { it.scope in scopeMissing || it.scope in repoScopeMissing }
+    val missingCount = rows.count { it.scope in scopeMissing || repoScopeMissing?.contains(it.scope) == true }
 
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.fill).padding(10.dp),
@@ -295,15 +294,22 @@ private fun PermissionTable(scopeMissing: List<String>, repoScopeMissing: List<S
             return@Column
         }
         rows.forEach { row ->
-            val missing = row.scope in scopeMissing || row.scope in repoScopeMissing
+            val missing = row.scope in scopeMissing || repoScopeMissing?.contains(row.scope) == true
+            val repoUnknown = row.scope.startsWith("repo-cnb-") && repoScopeMissing == null
             val status = row.statusOverride ?: when {
-                missing -> "缺失"
                 !verified -> "待验证"
-                else -> "已具备/待仓库校验"
+                repoUnknown -> "待仓库校验"
+                missing -> "缺失"
+                else -> "已具备"
+            }
+            val color = when {
+                missing -> p.red
+                row.statusOverride != null || !verified || repoUnknown -> p.gray
+                else -> p.green
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(row.scope, style = IosText.mono(), color = p.label, modifier = Modifier.weight(1f))
-                IosBadge(status, if (missing) p.red else if (row.statusOverride != null) p.gray else if (!verified) p.gray else p.green)
+                IosBadge(status, color)
             }
             Text((if (row.required) "必需 · " else "可选 · ") + row.desc, style = IosText.caption(), color = p.secondaryLabel)
         }
@@ -336,7 +342,7 @@ private fun AccountReorderCard(vm: MainViewModel, accounts: List<AccountSnapshot
                             val scale = if (active) 1.03f else 1f
                             scaleX = scale; scaleY = scale
                             shadowElevation = if (active) 12.dp.toPx() else 0f
-                            translationY = if (active) dragY.coerceIn(-rowHeight * 3, rowHeight * 3) else 0f
+                            translationY = if (active) dragY else 0f
                         }
                         .background(if (draggingId == a.identity) p.card else p.card.copy(alpha = 0.6f))
                         .padding(horizontal = 14.dp),
@@ -437,7 +443,7 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var scopeMissing by remember { mutableStateOf<List<String>>(emptyList()) }
-    var repoScopeMissing by remember { mutableStateOf<List<String>>(emptyList()) }
+    var repoScopeMissing by remember { mutableStateOf<List<String>?>(null) }
     var permBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val total = 4
@@ -445,7 +451,7 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
     LaunchedEffect(step, finalRepo()) {
         if (step == 4 && finalRepo().contains("/") && token.isNotBlank()) {
             permBusy = true
-            repoScopeMissing = runCatching { vm.probeRepoScopes(token.trim(), finalRepo()) }.getOrDefault(emptyList())
+            repoScopeMissing = runCatching { vm.probeRepoScopes(token.trim(), finalRepo()) }.getOrNull()
             permBusy = false
         }
     }
@@ -509,8 +515,8 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
                         Text("填写该仓库的 PROXY_KEY（来自 .cnb.yml 的 env）", style = IosText.footnote(), color = p.secondaryLabel)
                         if (permBusy) {
                             Text("正在校验仓库权限…", style = IosText.caption(), color = p.secondaryLabel)
-                        } else if (repoScopeMissing.isNotEmpty()) {
-                            Text("仓库权限缺失：${repoScopeMissing.joinToString("、")} · 缺少 repo-cnb-trigger:r 时无法取地址",
+                        } else if (repoScopeMissing?.isNotEmpty() == true) {
+                            Text("仓库权限缺失：${repoScopeMissing.orEmpty().joinToString("、")} · 缺少 repo-cnb-trigger:r 时无法取地址",
                                 style = IosText.caption(), color = p.red)
                         }
                         PermissionTable(scopeMissing, repoScopeMissing, verified = true)
@@ -521,8 +527,7 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
                             Text(finalRepo(), style = IosText.body(), color = p.label)
                         }
                         IosButton(
-                            "验证 PROXY_KEY",
-                            IosButtonStyle.TINTED,
+                            "验证 PROXY_KEY", style = IosButtonStyle.TINTED,
                             enabled = !busy && proxyKey.isNotBlank() && finalRepo().contains("/"),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
@@ -546,17 +551,17 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
             }
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                IosButton(if (step == 1) "取消" else "上一步", IosButtonStyle.PLAIN, enabled = !busy, modifier = Modifier.weight(1f)) {
+                IosButton(if (step == 1) "取消" else "上一步", style = IosButtonStyle.PLAIN, enabled = !busy, modifier = Modifier.weight(1f)) {
                     if (step == 1) onDismiss() else { step -= 1; message = "" }
                 }
                 IosButton(
                     if (step == total) "保存" else "下一步",
-                    IosButtonStyle.FILLED,
+                    style = IosButtonStyle.FILLED,
                     enabled = !busy && when (step) {
                         1 -> token.isNotBlank()
                         2 -> org.isNotBlank()
                         3 -> finalRepo().contains("/")
-                        else -> proxyKey.isNotBlank() && !permBusy && "repo-cnb-trigger:r" !in repoScopeMissing
+                        else -> proxyKey.isNotBlank() && !permBusy && "repo-cnb-trigger:r" !in repoScopeMissing.orEmpty()
                     },
                     modifier = Modifier.weight(1f),
                 ) {

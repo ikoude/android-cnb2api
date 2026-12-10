@@ -345,13 +345,13 @@ class CnbClient(private val apiBase: String = "https://api.cnb.cool") {
         return missing.toList()
     }
 
-    /** 探测仓库级只读 scope；没有工作区时无从判定，返回空。 */
-    suspend fun probeRepoScopes(token: String, repo: String): List<String> {
-        if (!repo.contains("/")) return emptyList()
+    /** 探测仓库级只读 scope；没有工作区/无法判定时返回 null（界面应显示「待仓库校验」）。 */
+    suspend fun probeRepoScopes(token: String, repo: String): List<String>? {
+        if (!repo.contains("/")) return null
         val sn = try {
             pickWorkspace(listWorkspaces(token, repo))?.optString("sn", "").orEmpty()
         } catch (e: Exception) { "" }
-        if (sn.isBlank()) return emptyList()
+        if (sn.isBlank()) return null
         val missing = linkedSetOf<String>()
         suspend fun attempt(path: String) {
             try {

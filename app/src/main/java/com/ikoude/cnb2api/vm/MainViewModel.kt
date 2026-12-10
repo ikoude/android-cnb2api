@@ -199,7 +199,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun probeScopes(token: String, org: String): List<String> = cnb.probeScopes(token, org)
 
-    suspend fun probeRepoScopes(token: String, repo: String): List<String> = cnb.probeRepoScopes(token, repo)
+    suspend fun probeRepoScopes(token: String, repo: String): List<String>? = cnb.probeRepoScopes(token, repo)
 
     suspend fun verifyProxyKey(token: String, repo: String, key: String): String? =
         cnb.verifyProxyKey(token, repo, key, manager.settings.port)
