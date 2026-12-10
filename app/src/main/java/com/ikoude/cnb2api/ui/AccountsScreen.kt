@@ -5,11 +5,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalDensity
@@ -247,6 +248,7 @@ private data class ScopeRow(
     val statusOverride: String? = null,
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PermissionTable(scopeMissing: List<String>, repoScopeMissing: List<String>, verified: Boolean) {
     val p = LocalIos.current
@@ -261,6 +263,10 @@ private fun PermissionTable(scopeMissing: List<String>, repoScopeMissing: List<S
         ScopeRow("group-resource:r", "组织额度 / 核时", false),
     )
     var expanded by rememberSaveable { mutableStateOf(false) }
+    val imeVisible = WindowInsets.isImeVisible
+    LaunchedEffect(imeVisible) {
+        if (imeVisible) expanded = false
+    }
     val missingCount = rows.count { it.scope in scopeMissing || it.scope in repoScopeMissing }
 
     Column(
@@ -269,8 +275,10 @@ private fun PermissionTable(scopeMissing: List<String>, repoScopeMissing: List<S
     ) {
         Row(
             Modifier.fillMaxWidth().clickable {
-                focus.clearFocus()
-                keyboard?.hide()
+                if (!expanded) {
+                    focus.clearFocus()
+                    keyboard?.hide()
+                }
                 expanded = !expanded
             },
             verticalAlignment = Alignment.CenterVertically,
@@ -414,7 +422,6 @@ private fun SelectRow(text: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: (String) -> Unit) {
     val p = LocalIos.current
@@ -432,7 +439,6 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
     var repoScopeMissing by remember { mutableStateOf<List<String>>(emptyList()) }
     var permBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val imeVisible = WindowInsets.isImeVisible
     val total = 4
     fun finalRepo(): String = if (repo.contains("/")) repo else if (org.isNotBlank() && repo.isNotBlank()) "$org/$repo" else repo
     LaunchedEffect(step, finalRepo()) {
@@ -456,8 +462,7 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
         Column(
-            Modifier.fillMaxWidth()
-                .then(if (imeVisible) Modifier.fillMaxHeight() else Modifier.heightIn(min = 260.dp, max = 720.dp))
+            Modifier.fillMaxWidth().heightIn(min = 260.dp, max = 720.dp)
                 .clip(RoundedCornerShape(14.dp)).background(p.card).padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -465,7 +470,7 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
             StepDots(step, total)
 
             Column(
-                Modifier.fillMaxWidth().weight(1f, fill = imeVisible).verticalScroll(rememberScrollState()),
+                Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 when (step) {
