@@ -237,17 +237,19 @@ fun DashboardScreen(vm: MainViewModel) {
                         if (totalCredit?.exhausted == true) "总额度已用尽" else "总额度可用",
                         style = IosText.headline(), color = p.label, modifier = Modifier.weight(1f),
                     )
-                    IosBadge("${s.accounts.count { it.usable }}/${s.accounts.size} 可用", p.blue)
+                    Text("${s.accounts.count { it.usable }}/${s.accounts.size} 可用",
+                        style = IosText.caption(), color = p.secondaryLabel)
+                    Text(
+                        if (diagBusy) "自检中" else "自检",
+                        style = IosText.caption(), color = p.blue,
+                        modifier = Modifier.clickable(enabled = !diagBusy) {
+                            scope.launch { diagBusy = true; diag = vm.diagnose(); diagBusy = false }
+                        }.padding(vertical = 6.dp, horizontal = 4.dp),
+                    )
                 }
                 Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("距本月额度重置 ${period.daysLeft} 天（${period.resetDate}）",
-                            style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.weight(1f))
-                        IosButton(if (diagBusy) "自检中" else "自检", IosButtonStyle.TINTED,
-                            enabled = !diagBusy, modifier = Modifier.width(64.dp)) {
-                            scope.launch { diagBusy = true; diag = vm.diagnose(); diagBusy = false }
-                        }
-                    }
+                    Text("距本月额度重置 ${period.daysLeft} 天（${period.resetDate}）",
+                        style = IosText.caption(), color = p.secondaryLabel)
                     val attention = listOfNotNull(
                         coolingCount.takeIf { it > 0 }?.let { "冷却 $it" },
                         noCreditCount.takeIf { it > 0 }?.let { "额度用尽 $it" },
