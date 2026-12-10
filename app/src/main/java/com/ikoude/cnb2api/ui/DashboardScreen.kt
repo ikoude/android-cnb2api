@@ -1,5 +1,6 @@
 package com.ikoude.cnb2api.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,12 +26,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,12 +46,15 @@ import com.ikoude.cnb2api.data.AccountSnapshot
 import com.ikoude.cnb2api.data.Bucket
 import com.ikoude.cnb2api.data.AppSnapshot
 import com.ikoude.cnb2api.data.WorkState
+import com.ikoude.cnb2api.data.TrendInfo
 import com.ikoude.cnb2api.data.formatUptime
+import com.ikoude.cnb2api.data.monthPeriod
 import com.ikoude.cnb2api.data.num1
 import com.ikoude.cnb2api.ui.ios.IosBadge
 import com.ikoude.cnb2api.ui.ios.IosButton
 import com.ikoude.cnb2api.ui.ios.IosButtonStyle
 import com.ikoude.cnb2api.ui.ios.IosChevron
+import com.ikoude.cnb2api.ui.ios.IosDialog
 import com.ikoude.cnb2api.ui.ios.IosLargeTitle
 import com.ikoude.cnb2api.ui.ios.IosProgressRing
 import com.ikoude.cnb2api.ui.ios.IosRow
@@ -52,6 +62,7 @@ import com.ikoude.cnb2api.ui.ios.IosSection
 import com.ikoude.cnb2api.ui.ios.IosText
 import com.ikoude.cnb2api.ui.ios.LocalIos
 import com.ikoude.cnb2api.vm.MainViewModel
+import kotlinx.coroutines.launch
 
 @Composable
 fun DashboardScreen(vm: MainViewModel) {
@@ -59,9 +70,18 @@ fun DashboardScreen(vm: MainViewModel) {
     val p = LocalIos.current
     val clipboard = LocalClipboardManager.current
     val active = s.accounts.firstOrNull { it.active }
+    val period = monthPeriod()
+    val nowMs = System.currentTimeMillis()
+    val coolingCount = s.accounts.count { it.coolingUntil > nowMs }
+    val noCreditCount = s.accounts.count { a -> a.state == WorkState.NO_CREDIT || (a.ledger?.credit?.remain ?: 1.0) <= 0.0 }
+    val lowCreditCount = s.accounts.count { a -> a.state != WorkState.NO_CREDIT && !a.belowFloor && a.lowCredit }
+    val misconfigCount = s.accounts.count { it.state == WorkState.MISCONFIGURED }
     var gatewayOpen by rememberSaveable { mutableStateOf(true) }
     var showKey by rememberSaveable { mutableStateOf(false) }
     var showAllAddresses by rememberSaveable { mutableStateOf(false) }
+    var diag by remember { mutableStateOf<org.json.JSONArray?>(null) }
+    var diagBusy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val loopback = s.stats.listenHost.startsWith("127.") || s.stats.listenHost == "localhost" || s.stats.listenHost == "::1"
     val addresses = s.stats.entries.ifEmpty {
         listOf(com.ikoude.cnb2api.data.GatewayAddress(
@@ -217,7 +237,24 @@ fun DashboardScreen(vm: MainViewModel) {
                         if (totalCredit?.exhausted == true) "总额度已用尽" else "总额度可用",
                         style = IosText.headline(), color = p.label, modifier = Modifier.weight(1f),
                     )
+                    IosButton(if (diagBusy) "自检中" else "自检", IosButtonStyle.TINTED,
+                        enabled = !diagBusy, modifier = Modifier.width(60.dp)) {
+                        scope.launch { diagBusy = true; diag = vm.diagnose(); diagBusy = false }
+                    }
                     IosBadge("${s.accounts.count { it.usable }} / ${s.accounts.size} 可用", p.blue)
+                }
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("距本月额度重置 ${period.daysLeft} 天（${period.resetDate}）",
+                        style = IosText.caption(), color = p.secondaryLabel)
+                    val attention = listOfNotNull(
+                        coolingCount.takeIf { it > 0 }?.let { "冷却 $it" },
+                        noCreditCount.takeIf { it > 0 }?.let { "额度用尽 $it" },
+                        lowCreditCount.takeIf { it > 0 }?.let { "额度偏低 $it" },
+                        misconfigCount.takeIf { it > 0 }?.let { "配置问题 $it" },
+                    )
+                    if (attention.isNotEmpty()) {
+                        Text("需关注：" + attention.joinToString(" · "), style = IosText.caption(), color = p.orange)
+                    }
                 }
                 HorizontalDivider(color = p.separator, thickness = 0.5.dp, modifier = Modifier.padding(start = 12.dp))
                 totalCredit?.let { StatusQuotaLine("AI credits", "cr", it) }
@@ -228,7 +265,34 @@ fun DashboardScreen(vm: MainViewModel) {
             }
         }
 
-
+        diag?.let { arr ->
+            IosDialog(
+                onDismiss = { diag = null },
+                title = "连接自检",
+                confirmText = "关闭",
+                dismissText = "",
+                onConfirm = { diag = null },
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    for (i in 0 until arr.length()) {
+                        val a = arr.optJSONObject(i) ?: continue
+                        Text(a.optString("label"), style = IosText.headline(), color = p.label)
+                        val checks = a.optJSONArray("checks")
+                        if (checks != null) for (j in 0 until checks.length()) {
+                            val c = checks.optJSONObject(j) ?: continue
+                            val ok = c.opt("ok")
+                            val mark = when (ok) { true -> "✓"; false -> "✗"; "warn" -> "⚠"; else -> "?" }
+                            val color = when (ok) { true -> p.green; false -> p.red; "warn" -> p.orange; else -> p.gray }
+                            Text("$mark ${c.optString("key")} · ${c.optString("detail")}",
+                                style = IosText.caption(), color = color)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -288,6 +352,8 @@ fun AccountCard(
     collapsible: Boolean = false,
     expanded: Boolean = true,
     onToggle: (() -> Unit)? = null,
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
 ) {
     val p = LocalIos.current
     val clipboard = LocalClipboardManager.current
@@ -346,6 +412,14 @@ fun AccountCard(
                                 IosChevron(true)
                             }
                         }
+                        if (onMoveUp != null) {
+                            Text("↑", style = IosText.body(), color = p.blue,
+                                modifier = Modifier.clickable { onMoveUp() }.padding(horizontal = 6.dp, vertical = 2.dp))
+                        }
+                        if (onMoveDown != null) {
+                            Text("↓", style = IosText.body(), color = p.blue,
+                                modifier = Modifier.clickable { onMoveDown() }.padding(horizontal = 6.dp, vertical = 2.dp))
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         IosBadge(a.state.badge, ringColor)
@@ -370,7 +444,7 @@ fun AccountCard(
                         )
                     }
                     HorizontalDivider(color = p.separator, thickness = 0.5.dp)
-                    AccountQuotaSummary("AI credits", "cr", a.ledger?.credit)
+                    AccountQuotaSummary("AI credits", "cr", a.ledger?.credit, a.trend)
                     AccountQuotaSummary("核时", "h", a.ledger?.coreHours)
                     val uptime = formatUptime(a.runningSince)
                     val meta = buildList {
@@ -418,7 +492,7 @@ fun AccountCard(
 }
 
 @Composable
-private fun AccountQuotaSummary(label: String, unit: String, b: Bucket?) {
+private fun AccountQuotaSummary(label: String, unit: String, b: Bucket?, trend: TrendInfo? = null) {
     if (b == null) return
     val p = LocalIos.current
     val progress = ((b.usedPercent ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f)
@@ -450,6 +524,26 @@ private fun AccountQuotaSummary(label: String, unit: String, b: Bucket?) {
             style = IosText.caption(), color = p.secondaryLabel, maxLines = 1,
             modifier = Modifier.align(Alignment.End),
         )
+        if (trend != null && trend.points.size >= 2) {
+            val pts = trend.points
+            val minP = pts.minOf { it.p }
+            val maxP = pts.maxOf { it.p }
+            val range = (maxP - minP).takeIf { it > 0.0001 } ?: 1.0
+            Canvas(Modifier.fillMaxWidth().height(26.dp)) {
+                val path = Path()
+                pts.forEachIndexed { i, pt ->
+                    val x = size.width * i / (pts.size - 1).toFloat()
+                    val y = size.height * (1f - ((pt.p - minP) / range).toFloat())
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                drawPath(path, p.blue, style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
+            if (trend.perDay != null) {
+                val eta = trend.etaDays?.let { "${num1(it)} 天" } ?: "—"
+                Text("日均 ${num1(trend.perDay)} $unit · 预计可用 $eta",
+                    style = IosText.caption(), color = p.secondaryLabel, maxLines = 1)
+            }
+        }
     }
 }
 

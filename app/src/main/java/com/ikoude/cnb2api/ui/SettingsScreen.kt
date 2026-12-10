@@ -83,6 +83,8 @@ fun SettingsScreen(vm: MainViewModel) {
     var customAccent by rememberSaveable { mutableStateOf(if (s.settings.accent.startsWith("#")) s.settings.accent else "") }
     var listenHost by rememberSaveable { mutableStateOf(s.settings.listenHost) }
     var gatewayAutoStart by rememberSaveable { mutableStateOf(s.settings.gatewayAutoStart) }
+    var routing by rememberSaveable { mutableStateOf(s.settings.routing) }
+    var onRateLimit by rememberSaveable { mutableStateOf(s.settings.onRateLimit) }
     var tabOrder by rememberSaveable { mutableStateOf(s.settings.tabOrder) }
     var hiddenTabs by rememberSaveable { mutableStateOf(s.settings.hiddenTabs) }
     val context = LocalContext.current
@@ -93,6 +95,7 @@ fun SettingsScreen(vm: MainViewModel) {
     var webdavUser by rememberSaveable { mutableStateOf(s.settings.webdavUser) }
     var webdavPassword by rememberSaveable { mutableStateOf(s.settings.webdavPassword) }
     var autoBackup by rememberSaveable { mutableStateOf(s.settings.autoBackup) }
+    var autoBackupEveryHours by rememberSaveable { mutableStateOf(s.settings.autoBackupEveryHours.toString()) }
     // WebDAV 用独立草稿：输入时不落盘，点「保存 WebDAV」才生效。
     var savedWebdavUrl by rememberSaveable { mutableStateOf(s.settings.webdavUrl) }
     var savedWebdavUser by rememberSaveable { mutableStateOf(s.settings.webdavUser) }
@@ -142,12 +145,15 @@ fun SettingsScreen(vm: MainViewModel) {
         appearance = appearance,
         listenHost = listenHost,
         gatewayAutoStart = gatewayAutoStart,
+        routing = routing,
+        onRateLimit = onRateLimit,
         tabOrder = tabOrder,
         hiddenTabs = hiddenTabs,
         webdavUrl = savedWebdavUrl,
         webdavUser = savedWebdavUser,
         webdavPassword = savedWebdavPassword,
         autoBackup = savedAutoBackup,
+        autoBackupEveryHours = autoBackupEveryHours.toIntOrNull() ?: 0,
         backupPassword = backupPassword,
     )
 
@@ -170,12 +176,15 @@ fun SettingsScreen(vm: MainViewModel) {
         customAccent = if (v.accent.startsWith("#")) v.accent else ""
         listenHost = v.listenHost
         gatewayAutoStart = v.gatewayAutoStart
+        routing = v.routing
+        onRateLimit = v.onRateLimit
         tabOrder = v.tabOrder
         hiddenTabs = v.hiddenTabs
         webdavUrl = v.webdavUrl
         webdavUser = v.webdavUser
         webdavPassword = v.webdavPassword
         autoBackup = v.autoBackup
+        autoBackupEveryHours = v.autoBackupEveryHours.toString()
         savedWebdavUrl = v.webdavUrl
         savedWebdavUser = v.webdavUser
         savedWebdavPassword = v.webdavPassword
@@ -315,7 +324,7 @@ fun SettingsScreen(vm: MainViewModel) {
             }
         }
 
-        IosSection(header = "额度阈值") {
+        IosSection(header = "额度阈值", collapsible = true, defaultOpen = false) {
             IosFieldRow("警戒线 %", low, { low = it; autosave() }, "只提示", keyboardType = KeyboardType.Number)
             IosFieldRow("保底线 %", floor, { floor = it; autosave() }, "低于则停用，0 关闭", keyboardType = KeyboardType.Number)
             IosFieldRow("提示文案", notice, { notice = it; autosave() }, "可留空", showDivider = false)
@@ -325,7 +334,7 @@ fun SettingsScreen(vm: MainViewModel) {
             }
         }
 
-        IosSection(header = "提示变量") {
+        IosSection(header = "提示变量", collapsible = true, defaultOpen = false) {
             val vars = listOf(
                 "{account}" to "账号名", "{used}" to "已结算消耗", "{frozen}" to "预扣冻结",
                 "{consumed}" to "真实消耗 = 已用 + 冻结", "{remain}" to "账面可用", "{total}" to "总额（含赠送）",
@@ -341,7 +350,7 @@ fun SettingsScreen(vm: MainViewModel) {
             }
         }
 
-        IosSection(header = "巡检") {
+        IosSection(header = "巡检", collapsible = true, defaultOpen = false) {
             IosFieldRow("间隔（秒）", checkSeconds, { checkSeconds = it; autosave() }, "最小 30", keyboardType = KeyboardType.Number)
             IosFieldRow("工作区端口", port, { port = it; autosave() }, "9001", keyboardType = KeyboardType.Number)
             IosRow(
@@ -351,12 +360,35 @@ fun SettingsScreen(vm: MainViewModel) {
             )
         }
 
-        IosSection(header = "模型") {
+        IosSection(header = "路由", collapsible = true, defaultOpen = false, footer = "额度优先：剩余最多的先用；按顺序：按账号列表顺序；轮流：在可用账号间均摊。") {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("账号选择策略", style = IosText.footnote(), color = p.secondaryLabel)
+                IosSegmented(
+                    options = listOf("额度优先", "按顺序", "轮流"),
+                    selected = when (routing) { "order" -> 1; "roundRobin" -> 2; else -> 0 },
+                    onSelect = {
+                        routing = listOf("credit", "order", "roundRobin")[it]
+                        autosave()
+                    },
+                )
+                Text("被限流时（上游 429）", style = IosText.footnote(), color = p.secondaryLabel)
+                IosSegmented(
+                    options = listOf("换账号", "保持原位"),
+                    selected = if (onRateLimit == "stay") 1 else 0,
+                    onSelect = {
+                        onRateLimit = if (it == 1) "stay" else "switch"
+                        autosave()
+                    },
+                )
+            }
+        }
+
+        IosSection(header = "模型", collapsible = true, defaultOpen = false) {
             IosFieldRow("模型清单", models, { models = it; autosave() }, "逗号分隔", showDivider = false)
         }
 
 
-        IosSection(header = "备份与还原", footer = "备份口令输入即生效；WebDAV 配置需点保存，且不随备份导出。") {
+        IosSection(header = "备份与还原", collapsible = true, defaultOpen = false, footer = "备份口令输入即生效；WebDAV 配置需点保存，且不随备份导出。") {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("备份范围", style = IosText.footnote(), color = p.secondaryLabel)
                 IosSegmented(
@@ -389,6 +421,7 @@ fun SettingsScreen(vm: MainViewModel) {
                     subtitle = "需先设备份口令；改动停止 1.5 秒后自动上传",
                     trailing = { IosSwitch(autoBackup) { autoBackup = it } },
                 )
+                IosFieldRow("定时备份间隔", autoBackupEveryHours, { autoBackupEveryHours = it; autosave() }, "小时，0 关闭", keyboardType = KeyboardType.Number)
                 IosButton("保存 WebDAV", IosButtonStyle.TINTED, modifier = Modifier.fillMaxWidth()) { commitWebDav() }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     IosButton("上传备份", IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) {
@@ -443,7 +476,7 @@ fun SettingsScreen(vm: MainViewModel) {
             }
         }
 
-        IosSection(header = "底部导航栏", footer = "上下拖动调整顺序；设置页固定显示，其余页可隐藏。") {
+        IosSection(header = "底部导航栏", collapsible = true, defaultOpen = false, footer = "上下拖动调整顺序；设置页固定显示，其余页可隐藏。") {
             val ids = tabOrder.split(",").map { it.trim() }.filter { it.isNotEmpty() }
                 .let { base -> (base + listOf("dashboard", "accounts", "settings", "logs", "about").filter { it !in base }) }
             val labels = mapOf(

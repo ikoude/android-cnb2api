@@ -2,7 +2,10 @@ package com.ikoude.cnb2api.core
 
 import com.ikoude.cnb2api.data.AccountConfig
 import com.ikoude.cnb2api.data.AppSettings
+import com.ikoude.cnb2api.data.Bucket
 import com.ikoude.cnb2api.data.Ledger
+import com.ikoude.cnb2api.data.TrendInfo
+import com.ikoude.cnb2api.data.TrendPoint
 import com.ikoude.cnb2api.data.Lifecycle
 import com.ikoude.cnb2api.data.WorkState
 import com.ikoude.cnb2api.net.ApiException
@@ -48,6 +51,10 @@ class Monitor(
     private var lastStartAt = 0L
     // 上次已记过的“被拦住”原因；相同原因不重复写日志，避免每轮巡检刷屏。
     private var lastBlockedLogReason: String? = null
+
+    // 额度采样（用量趋势）：内存环形缓冲，进程重启清空。
+    private data class CreditSample(val at: Long, val total: Double, val remain: Double)
+    private val creditHistory = mutableListOf<CreditSample>()
     private val syncMutex = Mutex()
     private val quotaMutex = Mutex()
     private val startMutex = Mutex()
@@ -207,6 +214,7 @@ class Monitor(
             ledger = raw
             quotaAt = System.currentTimeMillis()
             creditExhausted = QuotaMath.isExhausted(raw)
+            recordCreditSample(raw.credit)
             raw
         }
     }
@@ -279,6 +287,59 @@ class Monitor(
         return false
     }
 
+    /** 记录一次额度采样：同一总额且间隔 <5 分钟时只更新最后一点；跨月总额变化则另起一段。 */
+    private fun recordCreditSample(credit: Bucket?) {
+        if (credit == null) return
+        val total = credit.total
+        val remain = credit.remain
+        if (!total.isFinite() || total <= 0.0 || !remain.isFinite()) return
+        val now = System.currentTimeMillis()
+        synchronized(creditHistory) {
+            val last = creditHistory.lastOrNull()
+            if (last != null && last.total == total && now - last.at < 5 * 60 * 1000L) {
+                creditHistory[creditHistory.size - 1] = CreditSample(now, total, remain)
+                return
+            }
+            creditHistory.add(CreditSample(now, total, remain))
+            while (creditHistory.size > 288) creditHistory.removeAt(0)
+        }
+    }
+
+    /** 生成轻量趋势：最多 48 点，跨度 >=30 分钟才估算日均与可用天数。 */
+    private fun trend(): TrendInfo? {
+        val seg = synchronized(creditHistory) {
+            if (creditHistory.isEmpty()) return null
+            val curTotal = creditHistory.last().total
+            var start = 0
+            for (i in creditHistory.indices.reversed()) {
+                if (creditHistory[i].total != curTotal) { start = i + 1; break }
+            }
+            creditHistory.subList(start, creditHistory.size).toList()
+        }
+        if (seg.isEmpty()) return null
+        val curTotal = seg.last().total
+        fun pct(s: CreditSample): Double = if (curTotal > 0) round1((curTotal - s.remain) / curTotal * 100) else 0.0
+        val step = maxOf(1, Math.ceil(seg.size / 48.0).toInt())
+        val points = mutableListOf<TrendPoint>()
+        var i = 0
+        while (i < seg.size) { points.add(TrendPoint(seg[i].at, pct(seg[i]))); i += step }
+        if (points.last().t != seg.last().at) points.add(TrendPoint(seg.last().at, pct(seg.last())))
+        var perDay: Double? = null
+        var etaDays: Double? = null
+        val first = seg.first(); val last = seg.last()
+        val span = last.at - first.at
+        if (span >= 30 * 60 * 1000L) {
+            val delta = (last.total - last.remain) - (first.total - first.remain)
+            if (delta > 0) {
+                perDay = round1(delta / (span / 86_400_000.0))
+                if (perDay > 0 && last.remain.isFinite()) etaDays = round1((last.remain / perDay).coerceAtLeast(0.0))
+            }
+        }
+        return TrendInfo(points, perDay, etaDays)
+    }
+
+    private fun round1(v: Double): Double = kotlin.math.round(v * 10) / 10
+
     /**
      * 上游连接失败时立即失效当前地址：工作区可能在重启、地址会变，
      * 先清空避免后续请求继续打到旧地址，等重新同步拿到新地址。
@@ -328,6 +389,7 @@ class Monitor(
         lowCredit = (ledger?.credit?.remainPercent ?: 101.0) < settings().lowCreditPercent,
         belowFloor = AccountPicker.creditState(this, settings().creditFloorPercent).belowFloor,
         ledger = ledger,
+        trend = trend(),
         coolingUntil = coolingUntil,
         coolingReason = coolingReason,
         notice = QuotaMath.renderNotice(

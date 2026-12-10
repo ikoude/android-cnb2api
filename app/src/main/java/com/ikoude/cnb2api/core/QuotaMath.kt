@@ -48,36 +48,72 @@ object QuotaMath {
     }
 }
 
-/** 账号排序：可用 > 余额多；低于保底线的降到最后；额度未知不拦。 */
+/** 账号排序 / 路由策略。 */
 object AccountPicker {
-    data class CreditState(val usable: Boolean, val known: Boolean, val ratio: Double?, val belowFloor: Boolean)
+    data class CreditState(
+        val usable: Boolean, val known: Boolean, val ratio: Double?,
+        val belowFloor: Boolean, val exhausted: Boolean,
+    )
 
     fun creditState(m: Monitor, floorPercent: Int): CreditState {
         val usable = m.url.isNotBlank() && m.reachable && !m.broken
         val credit = m.ledger?.credit
+        // 只要拿到额度对象就算「已知」；ratio 在 total 无效时为 null。
         val known = credit != null
         val ratio = credit?.remainPercent
-        return CreditState(usable, known, ratio, ratio != null && floorPercent > 0 && ratio < floorPercent)
+        // 额度明确为 0 也算不能接活：否则保底线设 0 时会把耗尽账号选出来，每轮先吃一次 402。
+        val exhausted = credit != null && credit.remain <= 0.0
+        return CreditState(usable, known, ratio, ratio != null && floorPercent > 0 && ratio < floorPercent, exhausted)
     }
 
     fun canServe(m: Monitor, floorPercent: Int): Boolean {
         val s = creditState(m, floorPercent)
-        return s.usable && !s.belowFloor
+        return s.usable && !s.belowFloor && !s.exhausted
     }
 
-    fun best(list: List<Monitor>, floorPercent: Int): Monitor? = list
-        .map { m ->
-            val s = creditState(m, floorPercent)
-            val tier = when {
-                !s.usable -> 2
-                s.belowFloor -> 1
-                !s.known -> 0
-                (m.ledger?.credit?.remain ?: 0.0) <= 0 -> 1
-                else -> 0
-            }
-            val left = if (tier == 0 && s.known) (m.ledger?.credit?.remain ?: 0.0).coerceAtLeast(0.0) else -1.0
-            Triple(m, tier, left)
+    /** 可用性打分：tier 越小越优先，left 越大越优先。 */
+    private fun availability(m: Monitor, floorPercent: Int): Pair<Int, Double> {
+        val s = creditState(m, floorPercent)
+        return when {
+            !s.usable -> 2 to -1.0
+            s.belowFloor -> 1 to -1.0
+            !s.known -> 0 to -1.0
+            (m.ledger?.credit?.remain ?: 0.0) <= 0.0 -> 1 to -1.0
+            else -> 0 to (m.ledger?.credit?.remain ?: 0.0).coerceAtLeast(0.0)
         }
-        .sortedWith(compareBy<Triple<Monitor, Int, Double>> { it.second }.thenByDescending { it.third })
-        .firstOrNull()?.first
+    }
+
+    /**
+     * 按策略从候选里挑一个：credit 额度优先 / order 按顺序 / roundRobin 轮流。
+     * roundRobin 返回本次选中的 identity，调用方存回下次用。
+     */
+    fun pickByRouting(
+        list: List<Monitor>,
+        floorPercent: Int,
+        routing: String,
+        rrLast: String,
+    ): Pair<Monitor?, String> {
+        val pool = list.filter { canServe(it, floorPercent) }
+        if (pool.isEmpty()) return null to ""
+        return when (routing) {
+            "order" -> pool.first() to ""
+            "roundRobin" -> {
+                val at = if (rrLast.isBlank()) -1 else pool.indexOfFirst { it.identity == rrLast }
+                val next = if (at >= 0) (at + 1) % pool.size else 0
+                val chosen = pool[next]
+                chosen to chosen.identity
+            }
+            else -> {
+                val best = pool.sortedWith(
+                    compareBy<Monitor> { availability(it, floorPercent).first }
+                        .thenByDescending { availability(it, floorPercent).second },
+                ).first()
+                best to ""
+            }
+        }
+    }
+
+    /** 兼容旧调用：额度优先策略下的最佳账号。 */
+    fun best(list: List<Monitor>, floorPercent: Int): Monitor? =
+        pickByRouting(list, floorPercent, "credit", "").first
 }

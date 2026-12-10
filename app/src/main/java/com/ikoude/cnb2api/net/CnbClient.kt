@@ -314,6 +314,57 @@ class CnbClient(private val apiBase: String = "https://api.cnb.cool") {
         Ledger(credit, core, failures)
     }
 
+    // ---------- 诊断 / 权限探测 ----------
+
+    /** 只取状态码，不读取响应体（用于权限探测，避免下载整份日志）。 */
+    private suspend fun statusOf(path: String, token: String, timeoutMs: Long): Int = withContext(Dispatchers.IO) {
+        val client = clientFor(timeoutMs)
+        val req = Request.Builder().url(apiBase + path)
+            .header("Authorization", "Bearer $token").build()
+        client.newCall(req).execute().use { it.code }
+    }
+
+    /** 严格版 whoAmI：区分 401（令牌无效）与网络/5xx（暂时无法连接）。 */
+    suspend fun whoAmIStrict(token: String): String {
+        val j = JSONObject(get("/user", token, 12_000))
+        return j.optString("username", "").ifBlank { j.optString("id", "") }
+    }
+
+    /** 探测无需仓库即可判定的 scope：account-engage:r / group-resource:r。 */
+    suspend fun probeScopes(token: String, org: String): List<String> {
+        val missing = linkedSetOf<String>()
+        suspend fun attempt(path: String) {
+            try {
+                statusOf(path, token, 10_000)
+            } catch (e: ApiException) {
+                if (e.permission) missing.addAll(e.scopes)
+            } catch (e: Exception) { /* 网络错误不误判 */ }
+        }
+        attempt("/workspace/list?page=1&page_size=1")
+        if (org.isNotBlank()) attempt("/$org/-/charge/quota")
+        return missing.toList()
+    }
+
+    /** 探测仓库级只读 scope；没有工作区时无从判定，返回空。 */
+    suspend fun probeRepoScopes(token: String, repo: String): List<String> {
+        if (!repo.contains("/")) return emptyList()
+        val sn = try {
+            pickWorkspace(listWorkspaces(token, repo))?.optString("sn", "").orEmpty()
+        } catch (e: Exception) { "" }
+        if (sn.isBlank()) return emptyList()
+        val missing = linkedSetOf<String>()
+        suspend fun attempt(path: String) {
+            try {
+                statusOf(path, token, 12_000)
+            } catch (e: ApiException) {
+                if (e.permission) missing.addAll(e.scopes)
+            } catch (e: Exception) { }
+        }
+        attempt("/$repo/-/workspace/detail/${encode(sn)}")
+        attempt("/$repo/-/build/runner/download/log/${encode(sn)}-001")
+        return missing.toList()
+    }
+
     // ---------- 登录辅助 ----------
 
     suspend fun whoAmI(token: String): String? = try {

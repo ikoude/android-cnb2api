@@ -88,10 +88,13 @@ class SecureStore(context: Context) {
         gatewayAutoStart = prefs.getBoolean("gatewayAutoStart", true),
         tabOrder = prefs.getString("tabOrder", "dashboard,accounts,settings,logs,about") ?: "dashboard,accounts,settings,logs,about",
         hiddenTabs = prefs.getString("hiddenTabs", "") ?: "",
+        routing = prefs.getString("routing", "credit") ?: "credit",
+        onRateLimit = prefs.getString("onRateLimit", "switch") ?: "switch",
         webdavUrl = prefs.getString("webdavUrl", "") ?: "",
         webdavUser = prefs.getString("webdavUser", "") ?: "",
         webdavPassword = prefs.getString("webdavPassword", "") ?: "",
         autoBackup = prefs.getBoolean("autoBackup", false),
+        autoBackupEveryHours = prefs.getInt("autoBackupEveryHours", 0),
         backupPassword = prefs.getString("backupPassword", "") ?: "",
         )
     }
@@ -114,10 +117,13 @@ class SecureStore(context: Context) {
             .putBoolean("gatewayAutoStart", s.gatewayAutoStart)
             .putString("tabOrder", s.tabOrder)
             .putString("hiddenTabs", s.hiddenTabs)
+            .putString("routing", s.routing)
+            .putString("onRateLimit", s.onRateLimit)
             .putString("webdavUrl", s.webdavUrl.trim())
             .putString("webdavUser", s.webdavUser)
             .putString("webdavPassword", s.webdavPassword)
             .putBoolean("autoBackup", s.autoBackup)
+            .putInt("autoBackupEveryHours", s.autoBackupEveryHours.coerceAtLeast(0))
             .putString("backupPassword", s.backupPassword)
             .apply()
     }

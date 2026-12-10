@@ -90,14 +90,18 @@ fun AccountsScreen(vm: MainViewModel) {
                 )
             }
         }
-        val sortedAccounts = remember(s.accounts) {
-            s.accounts.sortedWith(
-                compareByDescending<com.ikoude.cnb2api.data.AccountSnapshot> {
-                    it.ledger?.credit?.remain ?: -1.0
-                }.thenByDescending { it.usable },
-            )
+        fun moveAccount(id: String, delta: Int) {
+            val list = vm.manager.accounts().toMutableList()
+            val idx = list.indexOfFirst { acc ->
+                "${com.ikoude.cnb2api.core.Monitor.fingerprint(acc.token)}@${acc.normalizedRepo}" == id
+            }
+            val j = idx + delta
+            if (idx < 0 || j < 0 || j >= list.size) return
+            val tmp = list[idx]; list[idx] = list[j]; list[j] = tmp
+            vm.saveAccounts(list)
         }
-        sortedAccounts.forEach { a ->
+        // 显示配置顺序（与「按顺序」策略/失败兜底顺序一致），支持上下移动。
+        s.accounts.forEach { a ->
             val isOpen = a.identity in expandedIds
             AccountCard(
                 a = a,
@@ -111,6 +115,8 @@ fun AccountsScreen(vm: MainViewModel) {
                 collapsible = true,
                 expanded = isOpen,
                 onToggle = { expandedIds = if (isOpen) expandedIds - a.identity else expandedIds + a.identity },
+                onMoveUp = if (s.accounts.firstOrNull()?.identity != a.identity) ({ moveAccount(a.identity, -1) }) else null,
+                onMoveDown = if (s.accounts.lastOrNull()?.identity != a.identity) ({ moveAccount(a.identity, +1) }) else null,
             )
         }
         if (s.accounts.isEmpty()) {
@@ -169,10 +175,20 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
     var branch by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var scopeMissing by remember { mutableStateOf<List<String>>(emptyList()) }
+    var repoScopeMissing by remember { mutableStateOf<List<String>>(emptyList()) }
+    var permBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val total = 4
-
     fun finalRepo(): String = if (repo.contains("/")) repo else if (org.isNotBlank() && repo.isNotBlank()) "$org/$repo" else repo
+    LaunchedEffect(step, finalRepo()) {
+        if (step == 4 && finalRepo().contains("/") && token.isNotBlank()) {
+            permBusy = true
+            repoScopeMissing = runCatching { vm.probeRepoScopes(token.trim(), finalRepo()) }.getOrDefault(emptyList())
+            permBusy = false
+        }
+    }
+
 
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -190,6 +206,8 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
                     1 -> {
                         Text("粘贴 CNB 访问令牌（不以 sk- 开头）", style = IosText.footnote(), color = p.secondaryLabel)
                         IosFieldRow("令牌", token, { token = it; message = "" }, "访问令牌", secure = true, showDivider = false)
+                        Text("必需权限：account-profile:r、account-engage:r、repo-cnb-trigger:r（要自动启动则用 :rw）\n可选：group-resource:r（额度）、repo-cnb-detail:r（更快取地址）",
+                            style = IosText.caption(), color = p.secondaryLabel)
                     }
                     2 -> {
                         Text("选择组织（来自令牌可访问的列表）", style = IosText.footnote(), color = p.secondaryLabel)
@@ -211,9 +229,19 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
                             SelectRow("$name${if (running) " · 运行中" else ""}", name == repo) { repo = name }
                         }
                         IosFieldRow("或手填", repo, { repo = it }, "组织/仓库", showDivider = false)
+                        if (scopeMissing.isNotEmpty()) {
+                            Text("令牌缺少权限：${scopeMissing.joinToString("、")} · 在 CNB 头像 → 访问令牌中勾选",
+                                style = IosText.caption(), color = p.red)
+                        }
                     }
                     else -> {
                         Text("填写该仓库的 PROXY_KEY（来自 .cnb.yml 的 env）", style = IosText.footnote(), color = p.secondaryLabel)
+                        if (permBusy) {
+                            Text("正在校验仓库权限…", style = IosText.caption(), color = p.secondaryLabel)
+                        } else if (repoScopeMissing.isNotEmpty()) {
+                            Text("仓库权限缺失：${repoScopeMissing.joinToString("、")} · 缺少 repo-cnb-trigger:r 时无法取地址",
+                                style = IosText.caption(), color = p.red)
+                        }
                         IosFieldRow("PROXY_KEY", proxyKey, { proxyKey = it }, "sk-...", secure = true)
                         IosFieldRow("分支", branch, { branch = it }, "留空用全局", showDivider = false)
                         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.fill).padding(10.dp)) {
@@ -256,7 +284,7 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
                         1 -> token.isNotBlank()
                         2 -> org.isNotBlank()
                         3 -> finalRepo().contains("/")
-                        else -> proxyKey.isNotBlank()
+                        else -> proxyKey.isNotBlank() && !permBusy && "repo-cnb-trigger:r" !in repoScopeMissing
                     },
                     modifier = Modifier.weight(1f),
                 ) {
@@ -276,6 +304,7 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
                             scope.launch {
                                 repos = vm.probeRepos(token.trim(), org)
                                 repo = repos.firstOrNull()?.first ?: ""
+                                scopeMissing = runCatching { vm.probeScopes(token.trim(), org) }.getOrDefault(emptyList())
                                 step = 3
                                 busy = false
                             }

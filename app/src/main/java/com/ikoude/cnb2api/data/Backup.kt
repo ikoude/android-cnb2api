@@ -192,6 +192,8 @@ object Backup {
         put("appearance", s.appearance)
         put("tabOrder", s.tabOrder)
         put("hiddenTabs", s.hiddenTabs)
+        put("routing", s.routing)
+        put("onRateLimit", s.onRateLimit)
     }
 
     private fun parseSettings(o: JSONObject): AppSettings {
@@ -218,6 +220,8 @@ object Backup {
             gatewayAutoStart = o.optBoolean("gatewayAutoStart", true),
             tabOrder = o.optString("tabOrder", "dashboard,accounts,settings,logs,about"),
             hiddenTabs = o.optString("hiddenTabs", ""),
+            routing = o.optString("routing", "credit").let { if (it == "order" || it == "roundRobin") it else "credit" },
+            onRateLimit = if (o.optString("onRateLimit", "switch") == "stay") "stay" else "switch",
         )
     }
 

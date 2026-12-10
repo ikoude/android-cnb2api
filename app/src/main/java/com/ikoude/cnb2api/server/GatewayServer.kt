@@ -8,6 +8,7 @@ import com.ikoude.cnb2api.core.Monitor
 import com.ikoude.cnb2api.data.GatewayAddress
 import com.ikoude.cnb2api.data.GatewayStats
 import com.ikoude.cnb2api.data.LogLevel
+import com.ikoude.cnb2api.data.monthPeriod
 import fi.iki.elonen.NanoHTTPD
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -253,7 +254,17 @@ class GatewayServer(
         }
 
         if (uri == "/status") {
-            return json(Response.Status.OK, statusJson())
+            return json(Response.Status.OK, statusJson(session))
+        }
+
+        if (uri == "/diagnose" && (method == "GET" || method == "POST")) {
+            return try {
+                val accounts = kotlinx.coroutines.runBlocking { manager.diagnoseAccounts() }
+                json(Response.Status.OK, JSONObject().put("ok", true)
+                    .put("at", System.currentTimeMillis()).put("accounts", accounts))
+            } catch (e: Exception) {
+                json(statusOf(500), JSONObject().put("ok", false).put("reason", "自检失败 · ${e.message}"))
+            }
         }
 
         if ((uri == "/v1/models" || uri == "/v1/models") && method == "GET") {
@@ -405,6 +416,14 @@ class GatewayServer(
                 lastStatus = code
                 lastMessage = "upstream $code"
                 resp.close()
+                // 配置「保持原位」时，429 原样交回调用方退避，不换号、不记冷却。
+                if (code == 429 && manager.settings.onRateLimit == "stay") {
+                    failures++
+                    return json(statusOf(429), JSONObject()
+                        .put("ok", false)
+                        .put("reason", "cnb2api 上游限流（429）· ${lastDetail.ifBlank { "请求过于频繁" }}")
+                        .put("upstream", lastDetail))
+                }
                 if (code == 400 || code == 422) {
                     failures++
                     return json(statusOf(code), JSONObject()
@@ -421,6 +440,30 @@ class GatewayServer(
                 continue
             }
 
+            // 200 但没有响应体：视为上游异常，换下一个账号。
+            if (code == 200 && method != "HEAD" && resp.body?.contentLength() == 0L) {
+                lastMessage = "上游返回 200 但响应为空"
+                lastStatus = 200
+                lastLabel = m.label
+                resp.close()
+                manager.penalize(m, lastMessage)
+                continue
+            }
+            // HEAD / 204 / 304 本来就是空响应，正常结束，不当失败。
+            if (method == "HEAD" || code == 204 || code == 304) {
+                val r = NanoHTTPD.newFixedLengthResponse(statusOf(code),
+                    resp.body?.contentType()?.toString() ?: "application/json", "")
+                addCors(r)
+                resp.headers.forEach { (name, value) ->
+                    val lower = name.lowercase()
+                    if (lower in hopHeaders || lower == "content-length" || lower == "content-type" ||
+                        lower.startsWith("access-control-")) return@forEach
+                    r.addHeader(name, value)
+                }
+                resp.close()
+                if (attempts > 1) failovers++
+                return r
+            }
             manager.reward(m)
             val response = NanoHTTPD.newChunkedResponse(statusOf(code), resp.body?.contentType()?.toString() ?: "application/json", ClosingStream(resp))
             addCors(response)
@@ -648,7 +691,17 @@ class GatewayServer(
 
     // ---------- 本地 JSON ----------
 
-    private fun statusJson(): JSONObject {
+    /** 网关密钥只对回环（且 Host 也是本机）给明文，其余打码，避免 /status 泄露密钥。 */
+    private fun exposedKey(session: IHTTPSession, key: String): String {
+        if (key.isBlank()) return ""
+        val peer = try { session.remoteIpAddress ?: "" } catch (e: Exception) { "" }
+        val remoteLoop = peer == "127.0.0.1" || peer == "::1" || peer == "::ffff:127.0.0.1"
+        val host = header(session, "host").orEmpty().substringBefore(":").trim('[', ']')
+        val hostLoop = host == "127.0.0.1" || host == "::1" || host.equals("localhost", true)
+        return if (remoteLoop && hostLoop) key else key.take(6) + "…"
+    }
+
+    private fun statusJson(session: IHTTPSession): JSONObject {
         val snap = manager.snapshot()
         val now = System.currentTimeMillis()
         val arr = JSONArray()
@@ -664,14 +717,23 @@ class GatewayServer(
                     JSONObject().put("used", num(c.used)).put("total", num(c.total))
                         .put("frozen", num(c.frozen)).put("remain", num(c.remain))
                         .put("percent", c.usedPercent?.let { num(it) } ?: JSONObject.NULL)
+                        .put("trend", a.trend?.let { t ->
+                            JSONObject().put("series", JSONArray().apply {
+                                t.points.forEach { p -> put(JSONObject().put("t", p.t).put("p", num(p.p))) }
+                            })
+                                .put("perDay", t.perDay?.let { num(it) } ?: JSONObject.NULL)
+                                .put("etaDays", t.etaDays?.let { num(it) } ?: JSONObject.NULL)
+                        } ?: JSONObject.NULL)
                 } ?: JSONObject.NULL)
                 .put("coreHours", a.ledger?.coreHours?.let { c ->
                     JSONObject().put("used", num(c.used)).put("total", num(c.total))
                         .put("remain", num(c.remain))
                 } ?: JSONObject.NULL))
         }
+        val period = monthPeriod()
         return JSONObject()
             .put("configured", snap.accounts.isNotEmpty())
+            .put("period", JSONObject().put("resetDate", period.resetDate).put("daysLeft", period.daysLeft))
             .put("accounts", arr)
             .put("gateway", JSONObject()
                 .put("listening", snap.stats.listening).put("port", snap.stats.port)
@@ -689,7 +751,7 @@ class GatewayServer(
                     }
                 })
                 .put("listenHost", snap.stats.listenHost)
-                .put("key", snap.stats.key)
+                .put("key", exposedKey(session, snap.stats.key))
                 .put("requests", snap.stats.requests).put("refused", snap.stats.refused)
                 .put("failures", snap.stats.failures).put("failovers", snap.stats.failovers))
             .put("models", JSONArray(manager.settings.modelList))

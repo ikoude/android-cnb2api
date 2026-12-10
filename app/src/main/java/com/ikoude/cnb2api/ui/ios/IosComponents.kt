@@ -30,6 +30,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,28 +66,43 @@ fun IosLargeTitle(text: String, modifier: Modifier = Modifier) {
 fun IosSection(
     header: String? = null,
     footer: String? = null,
+    collapsible: Boolean = false,
+    defaultOpen: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = LocalIos.current
+    var open by androidx.compose.runtime.saveable.rememberSaveable(header) {
+        androidx.compose.runtime.mutableStateOf(defaultOpen)
+    }
     Column(Modifier.fillMaxWidth()) {
         if (header != null) {
-            Text(
-                header.uppercase(),
-                Modifier.padding(start = 14.dp, bottom = 4.dp),
-                style = IosText.caption(),
-                color = p.secondaryLabel,
-            )
+            Row(
+                Modifier.fillMaxWidth()
+                    .then(if (collapsible) Modifier.clickable { open = !open } else Modifier)
+                    .padding(start = 14.dp, end = 14.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    header.uppercase(),
+                    Modifier.weight(1f),
+                    style = IosText.caption(),
+                    color = p.secondaryLabel,
+                )
+                if (collapsible) IosChevron(open)
+            }
         }
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(p.card)) {
-            content()
-        }
-        if (footer != null) {
-            Text(
-                footer,
-                Modifier.padding(start = 14.dp, end = 14.dp, top = 4.dp),
-                style = IosText.caption(),
-                color = p.secondaryLabel,
-            )
+        if (!collapsible || open) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(p.card)) {
+                content()
+            }
+            if (footer != null) {
+                Text(
+                    footer,
+                    Modifier.padding(start = 14.dp, end = 14.dp, top = 4.dp),
+                    style = IosText.caption(),
+                    color = p.secondaryLabel,
+                )
+            }
         }
     }
 }
@@ -394,7 +410,9 @@ fun IosDialog(
             Text(title, style = IosText.headline().copy(fontSize = 16.sp), color = p.label)
             content()
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                IosButton(dismissText, IosButtonStyle.PLAIN, modifier = Modifier.weight(1f)) { onDismiss() }
+                if (dismissText.isNotBlank()) {
+                    IosButton(dismissText, IosButtonStyle.PLAIN, modifier = Modifier.weight(1f)) { onDismiss() }
+                }
                 IosButton(confirmText, IosButtonStyle.FILLED, modifier = Modifier.weight(1f)) { onConfirm() }
             }
         }

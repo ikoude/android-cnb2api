@@ -46,6 +46,28 @@ data class Ledger(
     val failures: List<String> = emptyList(),
 )
 
+/** 用量趋势点：t 时间戳，p 已耗百分比（0–100）。 */
+data class TrendPoint(val t: Long, val p: Double)
+
+/** 用量趋势：折线点 + 日均消耗 + 预计可用天数（样本不足时后两者为空）。 */
+data class TrendInfo(
+    val points: List<TrendPoint> = emptyList(),
+    val perDay: Double? = null,
+    val etaDays: Double? = null,
+)
+
+/** 自然月结算（CNB 按北京时间、自然月重置）。 */
+data class MonthPeriod(val resetDate: String, val daysLeft: Int)
+
+fun monthPeriod(now: Long = System.currentTimeMillis()): MonthPeriod {
+    val zone = java.time.ZoneOffset.ofHours(8)
+    val local = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val lastDay = local.lengthOfMonth()
+    val daysLeft = (lastDay - local.dayOfMonth).coerceAtLeast(0)
+    val reset = local.withDayOfMonth(lastDay).plusDays(1)
+    return MonthPeriod(reset.toString(), daysLeft)
+}
+
 /** 界面与 /status 共用的账号快照；字段与 DSH 插件 describe() 对齐。 */
 data class AccountSnapshot(
     val identity: String,
@@ -65,6 +87,7 @@ data class AccountSnapshot(
     val lowCredit: Boolean,
     val belowFloor: Boolean,
     val ledger: Ledger?,
+    val trend: TrendInfo? = null,
     /** 冷却结束的绝对时间戳（0 表示未冷却）；不在快照里放“剩余毫秒”，否则每秒都变会导致无谓重组。 */
     val coolingUntil: Long,
     val coolingReason: String,

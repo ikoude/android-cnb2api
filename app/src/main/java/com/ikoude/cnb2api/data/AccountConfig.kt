@@ -33,34 +33,61 @@ data class AppSettings(
     val gatewayAutoStart: Boolean = true,
     val tabOrder: String = "dashboard,accounts,settings,logs,about",
     val hiddenTabs: String = "",
+    val routing: String = "credit",
+    val onRateLimit: String = "switch",
     val webdavUrl: String = "",
     val webdavUser: String = "",
     val webdavPassword: String = "",
     val autoBackup: Boolean = false,
+    val autoBackupEveryHours: Int = 0,
     val backupPassword: String = "",
 ) {
     val modelList: List<String>
-        get() = models.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        get() = models.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
             .ifEmpty { listOf("deepseek-v4.1-flash") }
     val checkSecondsSafe: Int get() = checkSeconds.coerceAtLeast(30)
+}
+
+/** 组织名合法字符：字母数字与 . _ -，且 . _ - 不能在首尾。 */
+private val ORG_NAME = Regex("""^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$""")
+
+fun isOrgName(name: String): Boolean = ORG_NAME.matches(name)
+
+/** 从 org/repo 取组织名，不合法返回空串。 */
+fun orgOf(slug: String): String {
+    val first = slug.substringBefore("/")
+    return if (isOrgName(first)) first else ""
 }
 
 /** 与 lib/address.mjs 的 parseRepo 同口径。 */
 fun normalizeRepo(input: String): String {
     var s = input.trim()
     if (s.isEmpty()) return ""
-    s = s.replace(Regex("""^[a-zA-Z][a-zA-Z0-9+.-]*://"""), "")
-    s = s.replace(Regex("""^git@[^:]+:"""), "")
-    s = s.replace(Regex("""^[^/]+\.[a-zA-Z]{2,}/"""), "")
-    s = s.trimStart('/')
-    val m = Regex("""^([^/]+)/([^/?#]+)""").find(s)
+    val explicitUrl = Regex("""^[a-z][a-z0-9+.-]*://""", RegexOption.IGNORE_CASE).containsMatchIn(s)
+    s = s.replace(Regex("""^[a-z][a-z0-9+.-]*://""", RegexOption.IGNORE_CASE), "")
+    s = s.replace(Regex("""^git@[^:]+:""", RegexOption.IGNORE_CASE), "")
+    s = s.replace(Regex("""^/+"""), "")
+    // 只有显式 URL，或「剥掉主机名后还剩两段以上」时才按主机名剥。
+    // acme.com/gateway 里 acme.com 本身是合法组织名，不能当域名剥掉。
+    val host = Regex("""^([^/?#]+)\.([a-z]{2,})/(.*)$""", RegexOption.IGNORE_CASE).find(s)
+    if (host != null) {
+        val rest = host.groupValues[3]
+        val segs = rest.split('/').filter { it.isNotEmpty() }
+        if (explicitUrl || segs.size >= 2) s = rest.trimStart('/')
+    }
+    val m = Regex("""^([^/?#]*)/+(.*)$""").find(s)
     if (m == null) {
-        val bare = s.replace(Regex("""\.git$"""), "").replace(Regex("""[/?#].*$"""), "")
+        val bare = s.replace(Regex("""\.git$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""[/?#].*$"""), "")
         return if (Regex("""^[\w.-]+$""").matches(bare)) bare else ""
     }
-    val org = m.groupValues[1].replace(Regex("""\.git$"""), "")
-    val repo = m.groupValues[2].replace(Regex("""\.git$"""), "")
-    return if (org.isNotEmpty() && repo.isNotEmpty()) "$org/$repo" else ""
+    val org = m.groupValues[1].replace(Regex("""\.git$""", RegexOption.IGNORE_CASE), "")
+    val rest = m.groupValues[2].trimStart('/')
+    val repo = Regex("""^[^/?#]+""").find(rest)?.value
+        ?.replace(Regex("""\.git$""", RegexOption.IGNORE_CASE), "") ?: ""
+    if (org.isEmpty()) return ""
+    if (repo.isEmpty()) return if (isOrgName(org)) org else ""
+    return "$org/$repo"
 }
 
 /** 工作区记录归属仓库：只取 org/repo 两段，repo_url 可能带尾巴。 */

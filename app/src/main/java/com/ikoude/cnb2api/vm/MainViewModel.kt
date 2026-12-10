@@ -48,7 +48,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _tabsOverride = MutableStateFlow<Pair<String, String>?>(null)
     val tabsOverride: StateFlow<Pair<String, String>?> = _tabsOverride.asStateFlow()
 
+    private var periodicBackupJob: Job? = null
+    @Volatile private var lastPeriodicBackupAt = 0L
+
     init {
+        // 定时自动备份：每 5 分钟检查一次是否到期。
+        periodicBackupJob = viewModelScope.launch {
+            while (isActive) {
+                delay(5 * 60 * 1000L)
+                maybePeriodicBackup()
+            }
+        }
         // 快照含网卡枚举等系统调用，放到后台线程计算；StateFlow 赋值线程安全，采集回到主线程。
         viewModelScope.launch(Dispatchers.Default) {
             while (isActive) {
@@ -103,6 +113,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 定时自动备份：需设置间隔、WebDAV 地址与备份口令；成功后才推进 lastAt。 */
+    private fun maybePeriodicBackup() {
+        val s = manager.settings
+        val hours = s.autoBackupEveryHours
+        if (hours <= 0 || s.backupPassword.isBlank() || s.webdavUrl.isBlank()) return
+        val now = System.currentTimeMillis()
+        if (now - lastPeriodicBackupAt < hours * 3_600_000L) return
+        viewModelScope.launch {
+            runCatching {
+                val doc = Backup.export("all", manager.accounts(), manager.settings, s.backupPassword)
+                WebDav.put(s.webdavUrl, s.webdavUser, s.webdavPassword, doc)
+            }.onSuccess {
+                lastPeriodicBackupAt = now
+                notify("已定时上传备份")
+            }.onFailure {
+                notify("定时备份失败 · ${it.message}")
+            }
+        }
+    }
+
     private var autoBackupJob: Job? = null
 
     /** 保存后自动上传：防抖 1.5s，避免设置页每敲一个字就传一次。 */
@@ -154,6 +184,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshAccount(id: String) = manager.refreshAccount(id)
     fun refreshAll() = manager.refreshAll()
 
+    suspend fun diagnose(): org.json.JSONArray = manager.diagnoseAccounts()
+
     suspend fun probeToken(token: String): Result<List<OrgOption>> = try {
         val orgs = cnb.listOrgDetails(token)
         if (orgs.isEmpty()) Result.failure(Exception("令牌可用，但没有读到组织 · 检查 account-engage:r"))
@@ -164,6 +196,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun probeRepos(token: String, org: String): List<Pair<String, Boolean>> =
         cnb.listOrgRepos(token, org)
+
+    suspend fun probeScopes(token: String, org: String): List<String> = cnb.probeScopes(token, org)
+
+    suspend fun probeRepoScopes(token: String, repo: String): List<String> = cnb.probeRepoScopes(token, repo)
 
     suspend fun verifyProxyKey(token: String, repo: String, key: String): String? =
         cnb.verifyProxyKey(token, repo, key, manager.settings.port)

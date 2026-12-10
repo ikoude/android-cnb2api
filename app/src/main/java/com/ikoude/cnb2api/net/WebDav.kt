@@ -12,7 +12,7 @@ class WebDavException(message: String) : Exception(message)
 /** WebDAV PUT/GET，语义与插件 lib/webdav.mjs 对齐。 */
 object WebDav {
     private const val FILE_NAME = "cnb2api-backup.json"
-    private const val MAX_BACKUP_BYTES = 16L * 1024 * 1024
+    private const val MAX_BACKUP_BYTES = 8L * 1024 * 1024
     private val jsonType = "application/json; charset=utf-8".toMediaType()
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -37,6 +37,8 @@ object WebDav {
     }
 
     fun put(baseUrl: String, username: String, password: String, content: String): Pair<String, Int> {
+        val bytes = content.toByteArray(Charsets.UTF_8)
+        if (bytes.size > MAX_BACKUP_BYTES) throw WebDavException("备份文件过大 · 超过 8MiB")
         val target = target(baseUrl)
         val body = content.toRequestBody(jsonType)
         val builder = Request.Builder().url(target).put(body)
@@ -47,7 +49,7 @@ object WebDav {
                 throw WebDavException("WebDAV 上传失败 · HTTP ${res.code}" + if (text.isNotEmpty()) " · $text" else "")
             }
         }
-        return target to content.toByteArray(Charsets.UTF_8).size
+        return target to bytes.size
     }
 
     fun get(baseUrl: String, username: String, password: String): Pair<String, String> {
@@ -63,9 +65,9 @@ object WebDav {
             val body = res.body ?: return "" to target
             // 先看声明长度，无 Content-Length 时用限长读取，避免超大文件先被整体读进内存。
             val declared = body.contentLength()
-            if (declared > MAX_BACKUP_BYTES) throw WebDavException("备份文件过大 · 超过 16MiB")
+            if (declared > MAX_BACKUP_BYTES) throw WebDavException("备份文件过大 · 超过 8MiB")
             val bytes = body.byteStream().use { readAtMost(it, MAX_BACKUP_BYTES) }
-                ?: throw WebDavException("备份文件过大 · 超过 16MiB")
+                ?: throw WebDavException("备份文件过大 · 超过 8MiB")
             return String(bytes, Charsets.UTF_8) to target
         }
     }

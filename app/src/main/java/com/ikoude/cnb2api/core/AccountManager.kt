@@ -5,6 +5,8 @@ import com.ikoude.cnb2api.data.AppSettings
 import com.ikoude.cnb2api.data.AppSnapshot
 import com.ikoude.cnb2api.data.GatewayStats
 import com.ikoude.cnb2api.data.SecureStore
+import com.ikoude.cnb2api.data.num1
+import com.ikoude.cnb2api.net.ApiException
 import com.ikoude.cnb2api.net.CnbClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -13,6 +15,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 
@@ -42,6 +46,9 @@ class AccountManager(private val store: SecureStore) {
 
     /** 由网关服务注入，避免 core 反向依赖 server。 */
     @Volatile var statsProvider: () -> GatewayStats = { GatewayStats() }
+
+    /** roundRobin 游标：上一次选中的账号身份。 */
+    @Volatile private var rrLast = ""
 
     private var pollJob: Job? = null
 
@@ -139,11 +146,17 @@ class AccountManager(private val store: SecureStore) {
         pollJob = null
     }
 
-    fun pickBest(): Monitor? = AccountPicker.best(monitors, settings.creditFloorPercent)
+    fun pickBest(): Monitor? = pickUsable()
 
-    /** 网关真正能派活的账号：低于保底线、不可达、已损坏的一律不返回。 */
-    fun pickUsable(): Monitor? = pickBest()?.takeIf { AccountPicker.canServe(it, settings.creditFloorPercent) }
+    /** 网关真正能派活的账号：按路由策略选择；低于保底线、不可达、额度为 0 的一律不返回。 */
+    fun pickUsable(): Monitor? {
+        val floor = settings.creditFloorPercent
+        val (chosen, last) = AccountPicker.pickByRouting(monitors, floor, settings.routing, rrLast)
+        if (settings.routing == "roundRobin" && last.isNotBlank()) rrLast = last
+        return chosen
+    }
 
+    /** 备用账号：保持配置顺序（影响「按顺序」策略与失败兜底顺序）。 */
     fun fallbacks(exclude: Monitor?): List<Monitor> {
         val floor = settings.creditFloorPercent
         return monitors.filter { it !== exclude && AccountPicker.canServe(it, floor) }
@@ -207,6 +220,79 @@ class AccountManager(private val store: SecureStore) {
 
     fun refreshAll() {
         scope.launch { monitors.forEach { it.sync("probe") } }
+    }
+
+    /** 连接自检：逐账号主动探测，返回可直接给界面展示的结果。 */
+    suspend fun diagnoseAccounts(): JSONArray {
+        val arr = JSONArray()
+        for (m in monitors.toList()) {
+            val org = m.account.normalizedRepo.substringBefore("/")
+            val checks = JSONArray()
+            fun check(key: String, ok: Any?, detail: String) {
+                checks.put(JSONObject().put("key", key).put("ok", ok ?: JSONObject.NULL).put("detail", detail))
+            }
+            // 令牌
+            try {
+                val name = cnb.whoAmIStrict(m.account.token)
+                check("token", true, "令牌有效" + if (name.isNotBlank()) " · $name" else "")
+            } catch (e: ApiException) {
+                check("token", if (e.status == 401) false else null,
+                    if (e.status == 401) "令牌无效或已过期" else "暂时无法连接 CNB · ${e.message}")
+            } catch (e: Exception) {
+                check("token", null, "暂时无法连接 CNB · ${e.message}")
+            }
+            // 权限
+            try {
+                val missing = cnb.probeScopes(m.account.token, org)
+                check("scopes", missing.isEmpty(), if (missing.isEmpty()) "account-engage:r / group-resource:r 正常" else "缺少 ${missing.joinToString(", ")}")
+            } catch (e: Exception) {
+                check("scopes", null, "探测失败 · ${e.message}")
+            }
+            // 仓库
+            try {
+                val exists = cnb.repoExists(m.account.token, m.account.normalizedRepo)
+                check("repo", exists, if (exists) "仓库可访问" else "仓库不存在或令牌无权")
+            } catch (e: Exception) {
+                check("repo", null, "探测失败 · ${e.message}")
+            }
+            // 工作区
+            try {
+                val row = cnb.pickWorkspace(cnb.listWorkspaces(m.account.token, m.account.normalizedRepo))
+                val lc = cnb.lifecycleOf(row)
+                val text = when (lc) {
+                    com.ikoude.cnb2api.data.Lifecycle.RUNNING -> "运行中"
+                    com.ikoude.cnb2api.data.Lifecycle.PENDING -> "启动中"
+                    com.ikoude.cnb2api.data.Lifecycle.STOPPED -> "已停止（可点启动拉起）"
+                    com.ikoude.cnb2api.data.Lifecycle.ABSENT -> "还没有工作区"
+                }
+                check("workspace", if (lc == com.ikoude.cnb2api.data.Lifecycle.RUNNING) true else "warn", text)
+            } catch (e: Exception) {
+                check("workspace", null, "查询失败 · ${e.message}")
+            }
+            // 额度
+            try {
+                val ledger = m.quota()
+                val c = ledger.credit
+                if (c != null) {
+                    val pct = c.remainPercent
+                    val floor = settings.creditFloorPercent
+                    val exhausted = c.remain <= 0.0
+                    val low = pct != null && floor > 0 && pct < floor
+                    check("credit", if (exhausted) false else if (low) "warn" else true,
+                        "${num1(c.remain)} / ${num1(c.total)}" + (pct?.let { "（${String.format(java.util.Locale.US, "%.1f", it)}%）" } ?: "") +
+                            if (exhausted) " · 已用尽" else if (low) " · 低于保底 $floor%" else "")
+                } else {
+                    check("credit", null, "还没取到额度")
+                }
+            } catch (e: Exception) {
+                check("credit", null, "查询失败 · ${e.message}")
+            }
+            // 网关
+            check("gateway", if (m.reachable) true else if (m.url.isNotBlank()) "warn" else false,
+                if (m.reachable) "可达" else if (m.url.isNotBlank()) "地址在但未探通/冷却中" else "暂无地址（工作区未运行）")
+            arr.put(JSONObject().put("label", m.label).put("repo", m.account.normalizedRepo).put("checks", checks))
+        }
+        return arr
     }
 
     fun snapshot(): AppSnapshot {
