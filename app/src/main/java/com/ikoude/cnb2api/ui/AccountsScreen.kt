@@ -248,41 +248,56 @@ private fun PermissionTable(scopeMissing: List<String>, repoScopeMissing: List<S
         ScopeRow("repo-cnb-detail:r", "工作区详情，取地址更快", false),
         ScopeRow("group-resource:r", "组织额度 / 核时", false),
     )
-    var expanded by rememberSaveable { mutableStateOf(false) }
+    var showDetail by remember { mutableStateOf(false) }
+    val missingCount = rows.count { it.scope in scopeMissing || it.scope in repoScopeMissing }
+
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.fill).padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(
-            Modifier.fillMaxWidth().clickable { expanded = !expanded },
+            Modifier.fillMaxWidth().clickable { showDetail = true },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("权限表", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.weight(1f))
-            Text(if (expanded) "收起" else "展开", style = IosText.caption(), color = p.blue)
+            Text("查看", style = IosText.caption(), color = p.blue)
         }
-        if (!expanded) {
-            val missingCount = rows.count { it.scope in scopeMissing || it.scope in repoScopeMissing }
-            Text(
-                if (missingCount > 0) "$missingCount 项缺失 · 点展开查看" else "共 ${rows.size} 项 · 点展开查看",
-                style = IosText.caption(), color = if (missingCount > 0) p.red else p.secondaryLabel,
-            )
-            return@Column
-        }
-        rows.forEach { row ->
-            val missing = row.scope in scopeMissing || row.scope in repoScopeMissing
-            val status = row.statusOverride ?: when {
-                missing -> "缺失"
-                !verified -> "待验证"
-                else -> "已具备/待仓库校验"
+        Text(
+            if (missingCount > 0) "$missingCount 项缺失 · 点「查看」看明细" else "共 ${rows.size} 项权限 · 点「查看」看明细",
+            style = IosText.caption(), color = if (missingCount > 0) p.red else p.secondaryLabel,
+        )
+    }
+
+    if (showDetail) {
+        Dialog(onDismissRequest = { showDetail = false }) {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.card).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("权限表", style = IosText.headline(), color = p.label)
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    rows.forEach { row ->
+                        val missing = row.scope in scopeMissing || row.scope in repoScopeMissing
+                        val status = row.statusOverride ?: when {
+                            missing -> "缺失"
+                            !verified -> "待验证"
+                            else -> "已具备/待仓库校验"
+                        }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(row.scope, style = IosText.mono(), color = p.label, modifier = Modifier.weight(1f))
+                            IosBadge(status, if (missing) p.red else if (row.statusOverride != null) p.gray else if (!verified) p.gray else p.green)
+                        }
+                        Text((if (row.required) "必需 · " else "可选 · ") + row.desc, style = IosText.caption(), color = p.secondaryLabel)
+                    }
+                    Text("不需要：repo-cnb-history:r、account-engage:rw；repo-basic-info:r 可选（仅判断仓库是否存在）",
+                        style = IosText.caption(), color = p.tertiaryLabel)
+                }
+                IosButton("关闭", IosButtonStyle.TINTED, modifier = Modifier.fillMaxWidth()) { showDetail = false }
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(row.scope, style = IosText.mono(), color = p.label, modifier = Modifier.weight(1f))
-                IosBadge(status, if (missing) p.red else if (row.statusOverride != null) p.gray else if (!verified) p.gray else p.green)
-            }
-            Text((if (row.required) "必需 · " else "可选 · ") + row.desc, style = IosText.caption(), color = p.secondaryLabel)
         }
-        Text("不需要：repo-cnb-history:r、account-engage:rw；repo-basic-info:r 可选（仅判断仓库是否存在）",
-            style = IosText.caption(), color = p.tertiaryLabel)
     }
 }
 
