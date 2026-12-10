@@ -354,11 +354,13 @@ fun IosFieldRow(
     secure: Boolean = false,
     showDivider: Boolean = true,
     labelWidth: Dp? = 92.dp,
+    contentPadding: Dp = 14.dp,
+    placeholderCentered: Boolean = false,
 ) {
     val p = LocalIos.current
     Column {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
+            Modifier.fillMaxWidth().padding(horizontal = contentPadding, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -381,7 +383,10 @@ fun IosFieldRow(
                             Text(
                                 placeholder,
                                 Modifier.fillMaxWidth(),
-                                style = IosText.body().copy(color = p.tertiaryLabel, textAlign = TextAlign.Start),
+                                style = IosText.body().copy(
+                                    color = p.tertiaryLabel,
+                                    textAlign = if (placeholderCentered) TextAlign.Center else TextAlign.Start,
+                                ),
                                 maxLines = 1,
                             )
                         }
@@ -390,7 +395,7 @@ fun IosFieldRow(
                 },
             )
         }
-        if (showDivider) HorizontalDivider(color = p.separator, thickness = 0.5.dp, modifier = Modifier.padding(start = 14.dp))
+        if (showDivider) HorizontalDivider(color = p.separator, thickness = 0.5.dp, modifier = Modifier.padding(start = contentPadding))
     }
 }
 

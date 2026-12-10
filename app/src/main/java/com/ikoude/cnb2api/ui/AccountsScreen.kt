@@ -364,7 +364,7 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
                 when (step) {
                     1 -> {
                         Text("粘贴 CNB 访问令牌（不以 sk- 开头）", style = IosText.footnote(), color = p.secondaryLabel)
-                        IosFieldRow("令牌", token, { token = it; message = "" }, "访问令牌", secure = true, showDivider = false, labelWidth = null)
+                        IosFieldRow("令牌", token, { token = it; message = "" }, "访问令牌", secure = true, showDivider = false, labelWidth = null, contentPadding = 0.dp, placeholderCentered = true)
                         PermissionTable(scopeMissing, repoScopeMissing, verified = step > 1)
                     }
                     2 -> {
@@ -401,8 +401,8 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
                                 style = IosText.caption(), color = p.red)
                         }
                         PermissionTable(scopeMissing, repoScopeMissing, verified = true)
-                        IosFieldRow("PROXY_KEY", proxyKey, { proxyKey = it }, "sk-...", secure = true, labelWidth = null)
-                        IosFieldRow("分支", branch, { branch = it }, "留空用全局", showDivider = false, labelWidth = null)
+                        IosFieldRow("PROXY_KEY", proxyKey, { proxyKey = it }, "sk-...", secure = true, labelWidth = null, contentPadding = 0.dp, placeholderCentered = true)
+                        IosFieldRow("分支", branch, { branch = it }, "留空用全局", showDivider = false, labelWidth = null, contentPadding = 0.dp, placeholderCentered = true)
                         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.fill).padding(10.dp)) {
                             Text("即将添加", style = IosText.caption(), color = p.secondaryLabel)
                             Text(finalRepo(), style = IosText.body(), color = p.label)
