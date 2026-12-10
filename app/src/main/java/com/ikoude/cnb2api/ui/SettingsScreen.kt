@@ -324,7 +324,7 @@ fun SettingsScreen(vm: MainViewModel) {
             }
         }
 
-        IosSection(header = "额度阈值", collapsible = true, defaultOpen = false) {
+        IosSection(header = "额度阈值") {
             IosFieldRow("警戒线 %", low, { low = it; autosave() }, "只提示", keyboardType = KeyboardType.Number)
             IosFieldRow("保底线 %", floor, { floor = it; autosave() }, "低于则停用，0 关闭", keyboardType = KeyboardType.Number)
             IosFieldRow("提示文案", notice, { notice = it; autosave() }, "可留空", showDivider = false)
@@ -334,7 +334,7 @@ fun SettingsScreen(vm: MainViewModel) {
             }
         }
 
-        IosSection(header = "提示变量", collapsible = true, defaultOpen = false) {
+        IosSection(header = "提示变量") {
             val vars = listOf(
                 "{account}" to "账号名", "{used}" to "已结算消耗", "{frozen}" to "预扣冻结",
                 "{consumed}" to "真实消耗 = 已用 + 冻结", "{remain}" to "账面可用", "{total}" to "总额（含赠送）",
@@ -350,7 +350,7 @@ fun SettingsScreen(vm: MainViewModel) {
             }
         }
 
-        IosSection(header = "巡检", collapsible = true, defaultOpen = false) {
+        IosSection(header = "巡检") {
             IosFieldRow("间隔（秒）", checkSeconds, { checkSeconds = it; autosave() }, "最小 30", keyboardType = KeyboardType.Number)
             IosFieldRow("工作区端口", port, { port = it; autosave() }, "9001", keyboardType = KeyboardType.Number)
             IosRow(
@@ -360,7 +360,7 @@ fun SettingsScreen(vm: MainViewModel) {
             )
         }
 
-        IosSection(header = "路由", collapsible = true, defaultOpen = false, footer = "额度优先：剩余最多的先用；按顺序：按账号列表顺序；轮流：在可用账号间均摊。") {
+        IosSection(header = "路由", footer = "额度优先：剩余最多的先用；按顺序：按账号列表顺序；轮流：在可用账号间均摊。") {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("账号选择策略", style = IosText.footnote(), color = p.secondaryLabel)
                 IosSegmented(
@@ -383,12 +383,12 @@ fun SettingsScreen(vm: MainViewModel) {
             }
         }
 
-        IosSection(header = "模型", collapsible = true, defaultOpen = false) {
+        IosSection(header = "模型") {
             IosFieldRow("模型清单", models, { models = it; autosave() }, "逗号分隔", showDivider = false)
         }
 
 
-        IosSection(header = "备份与还原", collapsible = true, defaultOpen = false, footer = "备份口令输入即生效；WebDAV 配置需点保存，且不随备份导出。") {
+        IosSection(header = "备份与还原", footer = "备份口令输入即生效；WebDAV 配置需点保存，且不随备份导出。") {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("备份范围", style = IosText.footnote(), color = p.secondaryLabel)
                 IosSegmented(
@@ -476,7 +476,7 @@ fun SettingsScreen(vm: MainViewModel) {
             }
         }
 
-        IosSection(header = "底部导航栏", collapsible = true, defaultOpen = false, footer = "上下拖动调整顺序；设置页固定显示，其余页可隐藏。") {
+        IosSection(header = "底部导航栏", footer = "上下拖动调整顺序；设置页固定显示，其余页可隐藏。") {
             val ids = tabOrder.split(",").map { it.trim() }.filter { it.isNotEmpty() }
                 .let { base -> (base + listOf("dashboard", "accounts", "settings", "logs", "about").filter { it !in base }) }
             val labels = mapOf(

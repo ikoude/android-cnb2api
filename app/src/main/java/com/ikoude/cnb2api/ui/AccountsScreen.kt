@@ -84,31 +84,42 @@ fun AccountsScreen(vm: MainViewModel) {
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IosLargeTitle("账号", modifier = Modifier.weight(1f))
-            if (s.accounts.isNotEmpty()) {
-                Text(
-                    if (reorderMode) "完成" else "排序",
-                    style = IosText.caption(), color = p.blue,
-                    modifier = Modifier.clickable { reorderMode = !reorderMode }.padding(horizontal = 8.dp, vertical = 6.dp),
-                )
-            }
             IosIconButton(R.drawable.ic_refresh, "刷新全部", onClick = { vm.refreshAll() })
             Spacer(Modifier.width(8.dp))
             IosIconButton(R.drawable.ic_add, "添加账号", onClick = { showAdd = true })
         }
-        if (s.accounts.isNotEmpty() && !reorderMode) {
+        if (s.accounts.isNotEmpty()) {
             val allOpen = s.accounts.all { it.identity in expandedIds }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("共 ${s.accounts.size} 个账号", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.weight(1f))
                 Text(
-                    if (allOpen) "收起全部" else "展开全部",
-                    style = IosText.caption(), color = p.blue,
-                    modifier = Modifier.clickable {
-                        expandedIds = if (allOpen) emptyList<String>() else s.accounts.map { it.identity }
-                    }.padding(vertical = 6.dp, horizontal = 4.dp),
+                    if (reorderMode) "拖动右侧把手调整顺序" else "共 ${s.accounts.size} 个账号",
+                    style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.weight(1f),
                 )
+                if (!reorderMode) {
+                    Text(
+                        if (allOpen) "收起全部" else "展开全部",
+                        style = IosText.caption(), color = p.blue,
+                        modifier = Modifier.clickable {
+                            expandedIds = if (allOpen) emptyList<String>() else s.accounts.map { it.identity }
+                        }.padding(vertical = 6.dp, horizontal = 4.dp),
+                    )
+                    Text(
+                        "排序",
+                        style = IosText.caption(), color = p.blue,
+                        modifier = Modifier.clickable { reorderMode = true }
+                            .padding(vertical = 6.dp, horizontal = 8.dp),
+                    )
+                } else {
+                    Text(
+                        "完成",
+                        style = IosText.caption(), color = p.blue,
+                        modifier = Modifier.clickable { reorderMode = false }
+                            .padding(vertical = 6.dp, horizontal = 8.dp),
+                    )
+                }
             }
         }
         fun moveAccount(id: String, delta: Int) {

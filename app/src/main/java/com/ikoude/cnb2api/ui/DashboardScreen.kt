@@ -237,15 +237,17 @@ fun DashboardScreen(vm: MainViewModel) {
                         if (totalCredit?.exhausted == true) "总额度已用尽" else "总额度可用",
                         style = IosText.headline(), color = p.label, modifier = Modifier.weight(1f),
                     )
-                    IosButton(if (diagBusy) "自检中" else "自检", IosButtonStyle.TINTED,
-                        enabled = !diagBusy, modifier = Modifier.width(60.dp)) {
-                        scope.launch { diagBusy = true; diag = vm.diagnose(); diagBusy = false }
-                    }
-                    IosBadge("${s.accounts.count { it.usable }} / ${s.accounts.size} 可用", p.blue)
+                    IosBadge("${s.accounts.count { it.usable }}/${s.accounts.size} 可用", p.blue)
                 }
-                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("距本月额度重置 ${period.daysLeft} 天（${period.resetDate}）",
-                        style = IosText.caption(), color = p.secondaryLabel)
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("距本月额度重置 ${period.daysLeft} 天（${period.resetDate}）",
+                            style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.weight(1f))
+                        IosButton(if (diagBusy) "自检中" else "自检", IosButtonStyle.TINTED,
+                            enabled = !diagBusy, modifier = Modifier.width(64.dp)) {
+                            scope.launch { diagBusy = true; diag = vm.diagnose(); diagBusy = false }
+                        }
+                    }
                     val attention = listOfNotNull(
                         coolingCount.takeIf { it > 0 }?.let { "冷却 $it" },
                         noCreditCount.takeIf { it > 0 }?.let { "额度用尽 $it" },
