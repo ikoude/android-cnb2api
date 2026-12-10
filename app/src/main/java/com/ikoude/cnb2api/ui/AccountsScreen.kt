@@ -342,7 +342,10 @@ private fun AccountReorderCard(vm: MainViewModel, accounts: List<AccountSnapshot
                             val scale = if (active) 1.03f else 1f
                             scaleX = scale; scaleY = scale
                             shadowElevation = if (active) 12.dp.toPx() else 0f
-                            translationY = if (active) dragY else 0f
+                            translationY = if (active) {
+                                val limit = rowHeight * (accounts.size - 1).coerceAtLeast(1)
+                                dragY.coerceIn(-limit, limit)
+                            } else 0f
                         }
                         .background(if (draggingId == a.identity) p.card else p.card.copy(alpha = 0.6f))
                         .padding(horizontal = 14.dp),
