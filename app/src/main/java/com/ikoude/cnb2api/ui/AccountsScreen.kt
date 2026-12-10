@@ -262,11 +262,10 @@ private fun PermissionTable(scopeMissing: List<String>, repoScopeMissing: List<S
         ScopeRow("repo-cnb-detail:r", "工作区详情，取地址更快", false),
         ScopeRow("group-resource:r", "组织额度 / 核时", false),
     )
-    var expanded by rememberSaveable { mutableStateOf(false) }
+    // 用户期望的展开状态；键盘打开时只临时折叠，不覆盖用户选择，键盘关闭后自动恢复。
+    var userExpanded by rememberSaveable { mutableStateOf(false) }
     val imeVisible = WindowInsets.isImeVisible
-    LaunchedEffect(imeVisible) {
-        if (imeVisible) expanded = false
-    }
+    val expanded = userExpanded && !imeVisible
     val missingCount = rows.count { it.scope in scopeMissing || it.scope in repoScopeMissing }
 
     Column(
@@ -275,11 +274,13 @@ private fun PermissionTable(scopeMissing: List<String>, repoScopeMissing: List<S
     ) {
         Row(
             Modifier.fillMaxWidth().clickable {
-                if (!expanded) {
+                if (expanded) {
+                    userExpanded = false
+                } else {
                     focus.clearFocus()
                     keyboard?.hide()
+                    userExpanded = true
                 }
-                expanded = !expanded
             },
             verticalAlignment = Alignment.CenterVertically,
         ) {
