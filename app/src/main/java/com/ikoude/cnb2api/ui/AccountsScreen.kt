@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ikoude.cnb2api.R
 import com.ikoude.cnb2api.data.AccountConfig
@@ -248,56 +250,42 @@ private fun PermissionTable(scopeMissing: List<String>, repoScopeMissing: List<S
         ScopeRow("repo-cnb-detail:r", "工作区详情，取地址更快", false),
         ScopeRow("group-resource:r", "组织额度 / 核时", false),
     )
-    var showDetail by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
     val missingCount = rows.count { it.scope in scopeMissing || it.scope in repoScopeMissing }
 
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.fill).padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(
-            Modifier.fillMaxWidth().clickable { showDetail = true },
+            Modifier.fillMaxWidth().clickable { expanded = !expanded },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("权限表", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.weight(1f))
-            Text("查看", style = IosText.caption(), color = p.blue)
+            Text(if (expanded) "收起" else "展开", style = IosText.caption(), color = p.blue)
         }
-        Text(
-            if (missingCount > 0) "$missingCount 项缺失 · 点「查看」看明细" else "共 ${rows.size} 项权限 · 点「查看」看明细",
-            style = IosText.caption(), color = if (missingCount > 0) p.red else p.secondaryLabel,
-        )
-    }
-
-    if (showDetail) {
-        Dialog(onDismissRequest = { showDetail = false }) {
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.card).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text("权限表", style = IosText.headline(), color = p.label)
-                Column(
-                    Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    rows.forEach { row ->
-                        val missing = row.scope in scopeMissing || row.scope in repoScopeMissing
-                        val status = row.statusOverride ?: when {
-                            missing -> "缺失"
-                            !verified -> "待验证"
-                            else -> "已具备/待仓库校验"
-                        }
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(row.scope, style = IosText.mono(), color = p.label, modifier = Modifier.weight(1f))
-                            IosBadge(status, if (missing) p.red else if (row.statusOverride != null) p.gray else if (!verified) p.gray else p.green)
-                        }
-                        Text((if (row.required) "必需 · " else "可选 · ") + row.desc, style = IosText.caption(), color = p.secondaryLabel)
-                    }
-                    Text("不需要：repo-cnb-history:r、account-engage:rw；repo-basic-info:r 可选（仅判断仓库是否存在）",
-                        style = IosText.caption(), color = p.tertiaryLabel)
-                }
-                IosButton("关闭", IosButtonStyle.TINTED, modifier = Modifier.fillMaxWidth()) { showDetail = false }
+        if (!expanded) {
+            Text(
+                if (missingCount > 0) "$missingCount 项缺失 · 点展开查看" else "共 ${rows.size} 项 · 点展开查看",
+                style = IosText.caption(), color = if (missingCount > 0) p.red else p.secondaryLabel,
+            )
+            return@Column
+        }
+        rows.forEach { row ->
+            val missing = row.scope in scopeMissing || row.scope in repoScopeMissing
+            val status = row.statusOverride ?: when {
+                missing -> "缺失"
+                !verified -> "待验证"
+                else -> "已具备/待仓库校验"
             }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(row.scope, style = IosText.mono(), color = p.label, modifier = Modifier.weight(1f))
+                IosBadge(status, if (missing) p.red else if (row.statusOverride != null) p.gray else if (!verified) p.gray else p.green)
+            }
+            Text((if (row.required) "必需 · " else "可选 · ") + row.desc, style = IosText.caption(), color = p.secondaryLabel)
         }
+        Text("不需要：repo-cnb-history:r、account-engage:rw；repo-basic-info:r 可选（仅判断仓库是否存在）",
+            style = IosText.caption(), color = p.tertiaryLabel)
     }
 }
 
@@ -440,16 +428,25 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
     }
 
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.card).padding(18.dp),
+            Modifier.fillMaxWidth().fillMaxHeight().padding(horizontal = 16.dp, vertical = 24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = 260.dp, max = 720.dp)
+                .clip(RoundedCornerShape(14.dp)).background(p.card).padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text("添加 CNB 账号", style = IosText.headline().copy(fontWeight = FontWeight.SemiBold), color = p.label)
             StepDots(step, total)
 
             Column(
-                Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()),
+                Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 when (step) {
@@ -574,6 +571,7 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
                     }
                 }
             }
+        }
         }
     }
 }
