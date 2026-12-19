@@ -8,6 +8,8 @@ import com.ikoude.cnb2api.server.GatewayServer
 import org.json.JSONArray
 import java.io.File
 
+private const val PORT_TRIES = 10
+
 class CnbApp : Application() {
 
     lateinit var store: SecureStore
@@ -55,28 +57,33 @@ class CnbApp : Application() {
     @Synchronized
     fun startGateway() {
         if (server != null) return
-        val port = manager.settings.gatewayPort
-        val configured = manager.settings.listenHost
+        val configured = manager.settings.gatewayPort
+        val configuredHost = manager.settings.listenHost
         // 0.0.0.0 与 :: 都表示「所有地址」，统一用双栈 :: 以便同时服务 IPv4/IPv6。
-        val want = if (configured == "0.0.0.0") "::" else configured
-        try {
-            val s = GatewayServer(manager, port, want, this)
-            s.startServer()
-            server = s
-            manager.startPolling()
-        } catch (e: Exception) {
-            manager.log("网关启动失败（$want）· ${e.message}")
-            // 监听地址不可用时回退到本机，保证仍可用
-            try {
-                val fallback = GatewayServer(manager, port, "127.0.0.1", this)
-                fallback.startServer()
-                server = fallback
-                manager.startPolling()
-                manager.log("已回退到本机监听 127.0.0.1")
-            } catch (e2: Exception) {
-                manager.log("回退失败 · ${e2.message}")
+        val want = if (configuredHost == "0.0.0.0") "::" else configuredHost
+        val hosts = if (want == "127.0.0.1") listOf("127.0.0.1") else listOf(want, "127.0.0.1")
+        var lastError: String? = null
+        for (host in hosts) {
+            val maxTries = if (configured <= 0) 1 else minOf(PORT_TRIES, (65535 - configured).coerceAtLeast(0) + 1)
+            for (i in 0 until maxTries) {
+                val port = if (configured <= 0) 0 else configured + i
+                try {
+                    val s = GatewayServer(manager, port, host, this)
+                    s.startServer()
+                    server = s
+                    manager.startPolling()
+                    if (i > 0) manager.log("端口 $configured 被占用，已顺延到 $port")
+                    if (host == "127.0.0.1" && want != "127.0.0.1") manager.log("已回退到本机监听 127.0.0.1")
+                    return
+                } catch (e: Exception) {
+                    lastError = e.message ?: e.javaClass.simpleName
+                    val inUse = lastError?.contains("EADDRINUSE", true) == true || e is java.net.BindException
+                    if (!inUse) break // 主机/配置问题，换下一个 host 试
+                    // 端口被占用：继续试下一个顺延端口
+                }
             }
         }
+        manager.log("网关启动失败（$want:$configured）· $lastError")
     }
 
     @Synchronized
