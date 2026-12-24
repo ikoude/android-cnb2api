@@ -388,7 +388,13 @@ fun AccountCard(
                     val runText = if (uptime.isNotBlank()) " · 运行 $uptime" else ""
                     Text("${a.state.badge} · $quotaBrief$runText", style = IosText.caption(), color = p.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                IosChevron(false)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("展开", style = IosText.caption(), color = p.secondaryLabel)
+                    IosChevron(false)
+                }
             }
         } else {
             Row(
@@ -407,6 +413,14 @@ fun AccountCard(
                         StatusDot(ringColor)
                         Text(a.label, style = IosText.headline(), color = p.label,
                             modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (onMoveUp != null) {
+                            Text("↑", style = IosText.body(), color = p.blue,
+                                modifier = Modifier.clickable { onMoveUp() }.padding(horizontal = 6.dp, vertical = 2.dp))
+                        }
+                        if (onMoveDown != null) {
+                            Text("↓", style = IosText.body(), color = p.blue,
+                                modifier = Modifier.clickable { onMoveDown() }.padding(horizontal = 6.dp, vertical = 2.dp))
+                        }
                         if (collapsible) {
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -415,14 +429,6 @@ fun AccountCard(
                                 Text("收起", style = IosText.caption(), color = p.secondaryLabel)
                                 IosChevron(true)
                             }
-                        }
-                        if (onMoveUp != null) {
-                            Text("↑", style = IosText.body(), color = p.blue,
-                                modifier = Modifier.clickable { onMoveUp() }.padding(horizontal = 6.dp, vertical = 2.dp))
-                        }
-                        if (onMoveDown != null) {
-                            Text("↓", style = IosText.body(), color = p.blue,
-                                modifier = Modifier.clickable { onMoveDown() }.padding(horizontal = 6.dp, vertical = 2.dp))
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
