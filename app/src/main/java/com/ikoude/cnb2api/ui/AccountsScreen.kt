@@ -140,6 +140,8 @@ fun AccountsScreen(vm: MainViewModel) {
                 }
             }
         }
+        if (s.accounts.isNotEmpty() && !reorderMode) AccountOverviewCard(s.accounts)
+
         fun moveAccount(id: String, delta: Int) {
             val list = vm.manager.accounts().toMutableList()
             val idx = list.indexOfFirst { acc ->
@@ -185,6 +187,57 @@ fun AccountsScreen(vm: MainViewModel) {
         onDismiss = { showAdd = false },
         onSaved = { id -> expandedIds = expandedIds + id },
     )
+}
+
+@Composable
+private fun AccountOverviewCard(accounts: List<AccountSnapshot>) {
+    val p = LocalIos.current
+    val credits = accounts.mapNotNull { it.ledger?.credit }
+    val hourBuckets = accounts.mapNotNull { it.ledger?.coreHours }
+    val usable = accounts.count { it.usable }
+    val states = accounts.groupingBy { it.state.badge }.eachCount()
+        .entries.joinToString(" · ") { "${it.key} ${it.value}" }
+
+    fun sumTotal(bs: List<com.ikoude.cnb2api.data.Bucket>) = bs.sumOf { it.total }
+    fun sumUsed(bs: List<com.ikoude.cnb2api.data.Bucket>) = bs.sumOf { it.used ?: 0.0 }
+    fun sumFrozen(bs: List<com.ikoude.cnb2api.data.Bucket>) = bs.sumOf { it.frozen }
+    fun sumRemain(bs: List<com.ikoude.cnb2api.data.Bucket>) = bs.sumOf { it.remain }
+
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.card).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("账号总览", style = IosText.headline(), color = p.label, modifier = Modifier.weight(1f))
+            IosBadge("可用 $usable/${accounts.size}", if (usable == accounts.size) p.green else p.orange)
+        }
+        Text(states, style = IosText.caption(), color = p.secondaryLabel)
+        if (credits.isNotEmpty() && sumTotal(credits) > 0) {
+            val total = sumTotal(credits); val used = sumUsed(credits); val frozen = sumFrozen(credits); val remain = sumRemain(credits)
+            OverviewQuotaLine("AI credits", "cr", used, frozen, remain, total)
+        }
+        if (hourBuckets.isNotEmpty() && sumTotal(hourBuckets) > 0) {
+            val total = sumTotal(hourBuckets); val used = sumUsed(hourBuckets); val frozen = sumFrozen(hourBuckets); val remain = sumRemain(hourBuckets)
+            OverviewQuotaLine("核时", "h", used, frozen, remain, total)
+        }
+    }
+}
+
+@Composable
+private fun OverviewQuotaLine(label: String, unit: String, used: Double, frozen: Double, remain: Double, total: Double) {
+    val p = LocalIos.current
+    val progress = (((used + frozen) / total).toFloat()).coerceIn(0f, 1f)
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.weight(1f))
+            Text("${num1(used + frozen)} / ${num1(total)} $unit", style = IosText.footnote(), color = p.label)
+        }
+        Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(p.separator.copy(alpha = 0.4f))) {
+            Box(Modifier.fillMaxWidth(progress).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(p.blue))
+        }
+        Text("已用 ${num1(used)} · 冻结 ${num1(frozen)} · 剩余 ${num1(remain)} $unit",
+            style = IosText.caption(), color = p.secondaryLabel)
+    }
 }
 
 @Composable
