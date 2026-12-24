@@ -192,14 +192,17 @@ fun AccountsScreen(vm: MainViewModel) {
 @Composable
 private fun AccountOverviewCard(accounts: List<AccountSnapshot>) {
     val p = LocalIos.current
-    val credits = accounts.mapNotNull { it.ledger?.credit }
-    val hourBuckets = accounts.mapNotNull { it.ledger?.coreHours }
+    // 额度是按组织算的，同组织多个账号只能算一次（与仪表盘 totalCredit 的 distinctBy(org) 一致）。
+    val orgLedgers = accounts.distinctBy { it.org }.mapNotNull { it.ledger }
+    val credits = orgLedgers.mapNotNull { it.credit }
+    val hourBuckets = orgLedgers.mapNotNull { it.coreHours }
     val usable = accounts.count { it.usable }
     val states = accounts.groupingBy { it.state.badge }.eachCount()
         .entries.joinToString(" · ") { "${it.key} ${it.value}" }
 
     fun sumTotal(bs: List<com.ikoude.cnb2api.data.Bucket>) = bs.sumOf { it.total }
-    fun sumUsed(bs: List<com.ikoude.cnb2api.data.Bucket>) = bs.sumOf { it.used ?: 0.0 }
+    fun sumUsed(bs: List<com.ikoude.cnb2api.data.Bucket>): Double? =
+        if (bs.isNotEmpty() && bs.all { it.used != null }) bs.sumOf { it.used!! } else null
     fun sumFrozen(bs: List<com.ikoude.cnb2api.data.Bucket>) = bs.sumOf { it.frozen }
     fun sumRemain(bs: List<com.ikoude.cnb2api.data.Bucket>) = bs.sumOf { it.remain }
 
@@ -224,18 +227,19 @@ private fun AccountOverviewCard(accounts: List<AccountSnapshot>) {
 }
 
 @Composable
-private fun OverviewQuotaLine(label: String, unit: String, used: Double, frozen: Double, remain: Double, total: Double) {
+private fun OverviewQuotaLine(label: String, unit: String, used: Double?, frozen: Double, remain: Double, total: Double) {
     val p = LocalIos.current
-    val progress = (((used + frozen) / total).toFloat()).coerceIn(0f, 1f)
+    val consumed = total - remain
+    val progress = ((consumed / total).toFloat()).coerceIn(0f, 1f)
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.weight(1f))
-            Text("已用 ${num1(used)} / ${num1(total)} $unit", style = IosText.footnote(), color = p.label)
+            Text("已用 ${num1(consumed)} / ${num1(total)} $unit", style = IosText.footnote(), color = p.label)
         }
         Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(p.separator.copy(alpha = 0.4f))) {
             Box(Modifier.fillMaxWidth(progress).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(p.blue))
         }
-        Text("已用 ${num1(used)} · 冻结 ${num1(frozen)} · 剩余 ${num1(remain)} $unit",
+        Text("已结算 ${used?.let { num1(it) } ?: "?"} · 冻结 ${num1(frozen)} · 剩余 ${num1(remain)} $unit",
             style = IosText.caption(), color = p.secondaryLabel)
     }
 }

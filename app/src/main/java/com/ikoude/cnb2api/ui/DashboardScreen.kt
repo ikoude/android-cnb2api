@@ -369,7 +369,7 @@ fun AccountCard(
         else -> p.blue
     }
     val quotaBrief = a.ledger?.credit?.let { c ->
-        "${num1(c.used ?: 0.0)} / ${num1(c.total)} cr"
+        "已用 ${num1(c.consumed)} / ${num1(c.total)} cr"
     } ?: a.state.badge
 
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(p.card)) {
@@ -510,7 +510,7 @@ private fun AccountQuotaSummary(label: String, unit: String, b: Bucket?, trend: 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
             Text(
-                "已用 ${num1(b.used ?: 0.0)} / ${num1(b.total)} $unit",
+                "已用 ${num1(b.consumed)} / ${num1(b.total)} $unit",
                 style = IosText.footnote(),
                 color = if (b.exhausted) p.red else p.label,
                 modifier = Modifier.weight(1f),
@@ -530,7 +530,7 @@ private fun AccountQuotaSummary(label: String, unit: String, b: Bucket?, trend: 
             )
         }
         Text(
-            "已用 ${num1(b.used ?: 0.0)} · 冻结 ${num1(b.frozen)} · 剩余 ${num1(b.remain)} $unit",
+            "已结算 ${num1(b.used ?: 0.0)} · 冻结 ${num1(b.frozen)} · 剩余 ${num1(b.remain)} $unit",
             style = IosText.caption(), color = p.secondaryLabel, maxLines = 1,
             modifier = Modifier.align(Alignment.End),
         )
@@ -553,23 +553,27 @@ private fun AccountQuotaSummary(label: String, unit: String, b: Bucket?, trend: 
                         style = IosText.caption(), color = p.trend)
                 }
                 Canvas(Modifier.fillMaxWidth().height(30.dp)) {
+                    fun pointAt(i: Int): Offset {
+                        val pt = pts[i]
+                        return Offset(
+                            size.width * i / (pts.size - 1).toFloat(),
+                            (size.height * ((hi - pt.p) / scale).toFloat()).coerceIn(0f, size.height),
+                        )
+                    }
                     drawLine(p.separator.copy(alpha = 0.7f), Offset(0f, size.height),
                         Offset(size.width, size.height), strokeWidth = 0.5.dp.toPx())
                     val line = Path()
                     val area = Path()
-                    pts.forEachIndexed { i, pt ->
-                        val x = size.width * i / (pts.size - 1).toFloat()
-                        val y = (size.height * ((hi - pt.p) / scale).toFloat()).coerceIn(0f, size.height)
-                        if (i == 0) { line.moveTo(x, y); area.moveTo(x, size.height); area.lineTo(x, y) }
-                        else { line.lineTo(x, y); area.lineTo(x, y) }
+                    pts.forEachIndexed { i, _ ->
+                        val pt = pointAt(i)
+                        if (i == 0) { line.moveTo(pt.x, pt.y); area.moveTo(pt.x, size.height); area.lineTo(pt.x, pt.y) }
+                        else { line.lineTo(pt.x, pt.y); area.lineTo(pt.x, pt.y) }
                     }
                     area.lineTo(size.width, size.height); area.close()
                     drawPath(area, p.trend.copy(alpha = 0.12f))
                     drawPath(line, p.trend, style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                    if (pts.size <= 24) pts.forEachIndexed { i, pt ->
-                        val x = size.width * i / (pts.size - 1).toFloat()
-                        val y = (size.height * ((hi - pt.p) / scale).toFloat()).coerceIn(0f, size.height)
-                        drawCircle(p.trend, radius = 2.dp.toPx(), center = Offset(x, y))
+                    if (pts.size <= 24) pts.indices.forEach { i ->
+                        drawCircle(p.trend, radius = 2.dp.toPx(), center = pointAt(i))
                     }
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -599,7 +603,7 @@ private fun StatusQuotaLine(name: String, unit: String, b: Bucket) {
             Text(name, style = IosText.body(), color = p.label, modifier = Modifier.weight(1f))
             val head = if (b.exhausted) "已用尽 · " else ""
             Text(
-                "${head}已用 ${num1(b.used ?: 0.0)} / ${num1(b.total)} $unit",
+                "${head}已用 ${num1(b.consumed)} / ${num1(b.total)} $unit",
                 style = IosText.caption(),
                 color = if (b.exhausted) p.red else p.secondaryLabel,
             )
@@ -616,7 +620,7 @@ private fun StatusQuotaLine(name: String, unit: String, b: Bucket) {
                     .background(if (b.exhausted) p.red else p.blue),
             )
         }
-        Text("已用 ${num1(b.used ?: 0.0)} · 冻结 ${num1(b.frozen)} · 剩余 ${num1(b.remain)} $unit",
+        Text("已结算 ${num1(b.used ?: 0.0)} · 冻结 ${num1(b.frozen)} · 剩余 ${num1(b.remain)} $unit",
             style = IosText.caption(), color = p.secondaryLabel)
     }
 }
