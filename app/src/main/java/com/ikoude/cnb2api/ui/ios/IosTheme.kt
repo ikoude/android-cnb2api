@@ -30,6 +30,7 @@ data class IosPalette(
     val orange: Color,
     val gray: Color,
     val gray4: Color,
+    val trend: Color,
 )
 
 private val LightPalette = IosPalette(
@@ -48,6 +49,7 @@ private val LightPalette = IosPalette(
     orange = Color(0xFFFF9500),
     gray = Color(0xFF8E8E93),
     gray4 = Color(0xFFD1D1D6),
+    trend = Color(0xFF7C5CFF),
 )
 
 private val DarkPalette = IosPalette(
@@ -66,6 +68,7 @@ private val DarkPalette = IosPalette(
     orange = Color(0xFFFF9F0A),
     gray = Color(0xFF8E8E93),
     gray4 = Color(0xFF3A3A3C),
+    trend = Color(0xFFA78BFA),
 )
 
 val LocalIos = staticCompositionLocalOf { LightPalette }

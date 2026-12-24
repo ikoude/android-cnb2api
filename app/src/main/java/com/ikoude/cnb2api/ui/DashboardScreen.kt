@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -531,20 +532,48 @@ private fun AccountQuotaSummary(label: String, unit: String, b: Bucket?, trend: 
             val pts = trend.points
             val minP = pts.minOf { it.p }
             val maxP = pts.maxOf { it.p }
-            val range = (maxP - minP).takeIf { it > 0.0001 } ?: 1.0
-            Canvas(Modifier.fillMaxWidth().height(26.dp)) {
-                val path = Path()
-                pts.forEachIndexed { i, pt ->
-                    val x = size.width * i / (pts.size - 1).toFloat()
-                    val y = size.height * (1f - ((pt.p - minP) / range).toFloat())
-                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            // 不要用极小的 min-max 差把微小波动放大成“UI 错误”；至少给 5 个百分点量程并居中。
+            val scale = maxOf(maxP - minP, 5.0)
+            val mid = (maxP + minP) / 2.0
+            val hi = mid + scale / 2.0
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                    .background(p.fill.copy(alpha = 0.6f)).padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("用量趋势", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.weight(1f))
+                    Text("已用 ${num1(pts.first().p)}% → ${num1(pts.last().p)}%",
+                        style = IosText.caption(), color = p.trend)
                 }
-                drawPath(path, p.blue, style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-            }
-            if (trend.perDay != null) {
-                val eta = trend.etaDays?.let { "${num1(it)} 天" } ?: "—"
-                Text("日均 ${num1(trend.perDay)} $unit · 预计可用 $eta",
-                    style = IosText.caption(), color = p.secondaryLabel, maxLines = 1)
+                Canvas(Modifier.fillMaxWidth().height(30.dp)) {
+                    drawLine(p.separator.copy(alpha = 0.7f), Offset(0f, size.height),
+                        Offset(size.width, size.height), strokeWidth = 0.5.dp.toPx())
+                    val line = Path()
+                    val area = Path()
+                    pts.forEachIndexed { i, pt ->
+                        val x = size.width * i / (pts.size - 1).toFloat()
+                        val y = (size.height * ((hi - pt.p) / scale).toFloat()).coerceIn(0f, size.height)
+                        if (i == 0) { line.moveTo(x, y); area.moveTo(x, size.height); area.lineTo(x, y) }
+                        else { line.lineTo(x, y); area.lineTo(x, y) }
+                    }
+                    area.lineTo(size.width, size.height); area.close()
+                    drawPath(area, p.trend.copy(alpha = 0.12f))
+                    drawPath(line, p.trend, style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    if (pts.size <= 24) pts.forEachIndexed { i, pt ->
+                        val x = size.width * i / (pts.size - 1).toFloat()
+                        val y = (size.height * ((hi - pt.p) / scale).toFloat()).coerceIn(0f, size.height)
+                        drawCircle(p.trend, radius = 2.dp.toPx(), center = Offset(x, y))
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("近 ${pts.size} 个采样点", style = IosText.caption(), color = p.tertiaryLabel, modifier = Modifier.weight(1f))
+                    if (trend.perDay != null) {
+                        val eta = trend.etaDays?.let { "${num1(it)} 天" } ?: "—"
+                        Text("日均 ${num1(trend.perDay)} $unit · 预计可用 $eta",
+                            style = IosText.caption(), color = p.secondaryLabel, maxLines = 1)
+                    }
+                }
             }
         }
     }
