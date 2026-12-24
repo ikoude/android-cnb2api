@@ -264,7 +264,7 @@ fun DashboardScreen(vm: MainViewModel) {
                 totalCredit?.let { StatusQuotaLine("AI credits", "cr", it) }
                 totalHours?.let {
                     HorizontalDivider(color = p.separator, thickness = 0.5.dp, modifier = Modifier.padding(start = 12.dp))
-                    StatusQuotaLine("dev core-hours", "h", it)
+                    StatusQuotaLine("核时", "h", it)
                 }
             }
         }
@@ -510,7 +510,7 @@ private fun AccountQuotaSummary(label: String, unit: String, b: Bucket?, trend: 
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
             Text(
-                "${num1(b.used ?: 0.0)} / ${num1(b.total)} $unit",
+                "已用 ${num1(b.used ?: 0.0)} / ${num1(b.total)} $unit",
                 style = IosText.footnote(),
                 color = if (b.exhausted) p.red else p.label,
                 modifier = Modifier.weight(1f),
@@ -530,7 +530,7 @@ private fun AccountQuotaSummary(label: String, unit: String, b: Bucket?, trend: 
             )
         }
         Text(
-            "剩余 ${num1(b.remain)} $unit" + if (b.frozen > 0.0) " · 冻结 ${num1(b.frozen)}" else "",
+            "已用 ${num1(b.used ?: 0.0)} · 冻结 ${num1(b.frozen)} · 剩余 ${num1(b.remain)} $unit",
             style = IosText.caption(), color = p.secondaryLabel, maxLines = 1,
             modifier = Modifier.align(Alignment.End),
         )
@@ -599,7 +599,7 @@ private fun StatusQuotaLine(name: String, unit: String, b: Bucket) {
             Text(name, style = IosText.body(), color = p.label, modifier = Modifier.weight(1f))
             val head = if (b.exhausted) "已用尽 · " else ""
             Text(
-                "$head${num1(b.used ?: 0.0)} / ${num1(b.total)} $unit",
+                "${head}已用 ${num1(b.used ?: 0.0)} / ${num1(b.total)} $unit",
                 style = IosText.caption(),
                 color = if (b.exhausted) p.red else p.secondaryLabel,
             )
@@ -616,7 +616,7 @@ private fun StatusQuotaLine(name: String, unit: String, b: Bucket) {
                     .background(if (b.exhausted) p.red else p.blue),
             )
         }
-        Text("冻结 ${num1(b.frozen)} $unit · 可用 ${num1(b.remain)} $unit",
+        Text("已用 ${num1(b.used ?: 0.0)} · 冻结 ${num1(b.frozen)} · 剩余 ${num1(b.remain)} $unit",
             style = IosText.caption(), color = p.secondaryLabel)
     }
 }

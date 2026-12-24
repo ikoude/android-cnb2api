@@ -230,7 +230,7 @@ private fun OverviewQuotaLine(label: String, unit: String, used: Double, frozen:
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.weight(1f))
-            Text("${num1(used + frozen)} / ${num1(total)} $unit", style = IosText.footnote(), color = p.label)
+            Text("已用 ${num1(used)} / ${num1(total)} $unit", style = IosText.footnote(), color = p.label)
         }
         Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(p.separator.copy(alpha = 0.4f))) {
             Box(Modifier.fillMaxWidth(progress).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(p.blue))
