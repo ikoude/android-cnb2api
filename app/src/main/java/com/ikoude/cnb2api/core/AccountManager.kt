@@ -174,7 +174,7 @@ class AccountManager(private val store: SecureStore) {
         return try {
             val models = cnb.fetchModels(url, m.account.proxyKey)
             updateAccountModels(identity, models)
-            if (models.isEmpty()) "响应里没有模型" else "已发现 ${models.size} 个模型"
+            if (models.isEmpty()) "响应里没有模型" else "已列出 ${models.size} 个模型（/v1/models 列表，未验证可调用）"
         } catch (e: Exception) {
             "探测失败 · ${e.message ?: e.javaClass.simpleName}"
         }
