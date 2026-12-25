@@ -210,7 +210,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (_modelProbe.value[identity] == "探测中…") return
         _modelProbe.value = _modelProbe.value + (identity to "探测中…")
         viewModelScope.launch {
-            val msg = manager.probeAccountModels(identity)
+            val msg = manager.probeAccountModels(identity) { p ->
+                _modelProbe.value = _modelProbe.value + (identity to p)
+            }
             _modelProbe.value = _modelProbe.value + (identity to msg)
             notify(msg)
         }

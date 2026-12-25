@@ -164,17 +164,29 @@ class AccountManager(private val store: SecureStore) {
         return true
     }
 
-    /** 探测某账号工作区网关的 /v1/models（需该账号 PROXY_KEY）；返回一句可直接展示的话。 */
-    suspend fun probeAccountModels(identity: String): String {
+    /**
+     * 探测并验证某账号模型：先 GET /v1/models 取目录，再逐个发 max_tokens=1 的最小
+     * chat/completions，只有 200 的才写入可用模型列表（其余仅用于提示，不参与选择）。
+     * 会消耗少量额度，只在用户点「探测模型」时执行。
+     */
+    suspend fun probeAccountModels(identity: String, onProgress: (String) -> Unit = {}): String {
         val m = monitors.firstOrNull { it.identity == identity } ?: return "找不到账号"
         if (m.account.proxyKey.isBlank()) return "未配置 PROXY_KEY，无法探测模型"
         if (m.url.isBlank()) runCatching { m.sync("model-probe") }
         val url = m.url
         if (url.isBlank()) return "工作区地址未就绪 · 工作区可能未运行"
         return try {
-            val models = cnb.fetchModels(url, m.account.proxyKey)
-            updateAccountModels(identity, models)
-            if (models.isEmpty()) "响应里没有模型" else "已列出 ${models.size} 个模型（/v1/models 列表，未验证可调用）"
+            val listed = cnb.fetchModels(url, m.account.proxyKey)
+            if (listed.isEmpty()) return "响应里没有模型"
+            val usable = ArrayList<String>()
+            for ((i, model) in listed.withIndex()) {
+                onProgress("验证中 ${i + 1}/${listed.size} · $model")
+                val (ok, _) = runCatching { cnb.verifyModelChat(url, m.account.proxyKey, model) }
+                    .getOrDefault(false to "")
+                if (ok) usable.add(model)
+            }
+            updateAccountModels(identity, usable)
+            "已列 ${listed.size} 个模型 · 验证通过 ${usable.size} 个可用"
         } catch (e: Exception) {
             "探测失败 · ${e.message ?: e.javaClass.simpleName}"
         }

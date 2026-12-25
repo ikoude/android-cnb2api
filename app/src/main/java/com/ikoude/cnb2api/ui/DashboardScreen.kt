@@ -514,7 +514,7 @@ private fun AccountModelsBlock(a: AccountSnapshot, vm: MainViewModel) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("模型", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
             Text(
-                if (a.availableModels.isEmpty()) "未探测" else "已列出 ${a.availableModels.size} 个",
+                if (a.availableModels.isEmpty()) "未探测" else "已确认 ${a.availableModels.size} 个可用",
                 style = IosText.footnote(), color = if (a.availableModels.isEmpty()) p.secondaryLabel else p.label,
                 modifier = Modifier.weight(1f),
             )

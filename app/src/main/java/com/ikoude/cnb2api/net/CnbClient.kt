@@ -477,6 +477,32 @@ class CnbClient(private val apiBase: String = "https://api.cnb.cool") {
         return ModelListParser.parse(text)
     }
 
+    /**
+     * 验证某个模型是否真的能调用：POST /v1/chat/completions，max_tokens=1 的超小请求。
+     * 200 → 可用；401/403 → PROXY_KEY 问题；其他错误给 explainUpstreamError 文案。
+     */
+    suspend fun verifyModelChat(url: String, proxyKey: String, model: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        val base = url.trim().trimEnd('/')
+        val payload = JSONObject()
+            .put("model", model)
+            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", "ping")))
+            .put("max_tokens", 1)
+            .put("stream", false)
+            .toString()
+        val req = Request.Builder().url("$base/v1/chat/completions")
+            .header("Authorization", "Bearer $proxyKey")
+            .header("Accept", "application/json")
+            .post(payload.toRequestBody(jsonType)).build()
+        clientFor(20_000).newCall(req).execute().use { res ->
+            val text = res.body?.string().orEmpty()
+            when {
+                res.isSuccessful -> true to ""
+                res.code == 401 || res.code == 403 -> false to "PROXY_KEY 被拒绝"
+                else -> false to explainUpstreamError(res.code, text)
+            }
+        }
+    }
+
     private fun explainUpstreamError(status: Int, text: String): String {
         val detail = try {
             val o = JSONObject(text)
