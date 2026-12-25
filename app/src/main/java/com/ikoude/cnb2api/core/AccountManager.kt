@@ -85,6 +85,7 @@ class AccountManager(private val store: SecureStore) {
     }
 
     /** 运行起点持久化，保证 App 重启后不把“运行时长”清零。 */
+    @Synchronized
     fun persistRunStarted(identity: String, startedAt: Long) {
         val current = monitors
         val list = current.map { m ->
@@ -96,18 +97,19 @@ class AccountManager(private val store: SecureStore) {
         }
     }
 
+    @Synchronized
     fun configure(accounts: List<AccountConfig>, next: AppSettings) {
-        settings = next
+        val storedSettings = store.saveSettings(next)
+        settings = storedSettings
         store.saveAccounts(accounts)
-        store.saveSettings(next)
         val current = monitors
         val nextMonitors = mutableListOf<Monitor>()
         for (acc in accounts) {
             val id = "${Monitor.fingerprint(acc.token)}@${acc.normalizedRepo}"
             val old = current.firstOrNull { it.identity == id }
             if (old != null && old.account.token == acc.token && old.account.branch == acc.branch && old.account.port == acc.port) {
-                // 只改 PROXY_KEY 时沿用旧监视器，但必须把新密钥写进去，否则网关会用旧密钥请求。
-                old.updateProxyKey(acc.proxyKey)
+                // 同身份沿用旧监视器：把 PROXY_KEY 和模型字段等非身份字段同步进去。
+                old.updateAccountMeta(acc)
                 nextMonitors.add(old)
             } else {
                 nextMonitors.add(Monitor(acc, cnb, { settings }, ::log, ::persistRunStarted))
@@ -124,16 +126,59 @@ class AccountManager(private val store: SecureStore) {
     /** 仅更新设置并落盘，不重建监视器（避免每次微调都触发一轮工作区巡检）。 */
     fun updateSettingsOnly(next: AppSettings) {
         val old = settings
-        settings = next
-        store.saveSettings(next)
+        val stored = store.saveSettings(next)
+        settings = stored
         // 巡检间隔改动即时生效，但只在网关运行时重建；否则会在网关关闭时凭空拉起后台巡检。
-        if (old.checkSeconds != next.checkSeconds && pollJob?.isActive == true) {
+        if (old.checkSeconds != stored.checkSeconds && pollJob?.isActive == true) {
             stopPolling()
             startPolling()
         }
     }
 
     fun accounts(): List<AccountConfig> = monitors.map { it.account }
+
+    /** 保存某账号的模型探测结果；旧默认模型不在新列表时清空，避免留下不可用默认值。 */
+    fun updateAccountModels(identity: String, models: List<String>): Boolean {
+        val m = monitors.firstOrNull { it.identity == identity } ?: return false
+        val clean = models.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(200)
+        val next = m.account.copy(
+            availableModels = clean,
+            defaultModel = m.account.defaultModel.takeIf { it in clean } ?: "",
+            modelsCheckedAt = System.currentTimeMillis(),
+        )
+        m.account = next
+        store.saveAccounts(monitors.map { it.account })
+        log("[${m.label}] 模型探测：发现 ${clean.size} 个模型")
+        return true
+    }
+
+    /** 设置某账号的默认模型（必须在该账号已探测的模型列表里；空串=清除）。 */
+    fun setAccountDefaultModel(identity: String, model: String): Boolean {
+        val m = monitors.firstOrNull { it.identity == identity } ?: return false
+        val chosen = model.trim()
+        if (chosen.isNotEmpty() && chosen !in m.account.availableModels) return false
+        if (m.account.defaultModel == chosen) return true
+        m.account = m.account.copy(defaultModel = chosen)
+        store.saveAccounts(monitors.map { it.account })
+        log("[${m.label}] 默认模型：${chosen.ifBlank { "未设置" }}")
+        return true
+    }
+
+    /** 探测某账号工作区网关的 /v1/models（需该账号 PROXY_KEY）；返回一句可直接展示的话。 */
+    suspend fun probeAccountModels(identity: String): String {
+        val m = monitors.firstOrNull { it.identity == identity } ?: return "找不到账号"
+        if (m.account.proxyKey.isBlank()) return "未配置 PROXY_KEY，无法探测模型"
+        if (m.url.isBlank()) runCatching { m.sync("model-probe") }
+        val url = m.url
+        if (url.isBlank()) return "工作区地址未就绪 · 工作区可能未运行"
+        return try {
+            val models = cnb.fetchModels(url, m.account.proxyKey)
+            updateAccountModels(identity, models)
+            if (models.isEmpty()) "响应里没有模型" else "已发现 ${models.size} 个模型"
+        } catch (e: Exception) {
+            "探测失败 · ${e.message ?: e.javaClass.simpleName}"
+        }
+    }
 
     fun all(): List<Monitor> = monitors.toList()
 
@@ -159,10 +204,15 @@ class AccountManager(private val store: SecureStore) {
     @Synchronized
     fun pickUsable(advance: Boolean = true): Monitor? {
         val floor = settings.creditFloorPercent
-        // 轮流策略跳过正在冷却的账号（全冷却时退回全体），避免游标推进到没被服务的账号。
+        // 轮流策略先看「可服务」，再在其内部跳过冷却；全冷却时退回可服务全体。
         val pool = if (settings.routing == "roundRobin") {
-            val fresh = monitors.filter { m -> cooldownOf(m).first == 0L }
-            if (fresh.isNotEmpty()) fresh else monitors
+            val eligible = monitors.filter { AccountPicker.canServe(it, floor) }
+            val fresh = eligible.filter { m -> cooldownOf(m).first == 0L }
+            when {
+                fresh.isNotEmpty() -> fresh
+                eligible.isNotEmpty() -> eligible
+                else -> monitors
+            }
         } else monitors
         val (chosen, last) = AccountPicker.pickByRouting(pool, floor, settings.routing, rrLast)
         if (advance && settings.routing == "roundRobin" && last.isNotBlank()) rrLast = last
@@ -173,12 +223,6 @@ class AccountManager(private val store: SecureStore) {
     fun fallbacks(exclude: Monitor?): List<Monitor> {
         val floor = settings.creditFloorPercent
         return monitors.filter { it !== exclude && AccountPicker.canServe(it, floor) }
-    }
-
-    fun findByWanted(wanted: String): Monitor? {
-        val w = wanted.trim()
-        if (w.isBlank()) return null
-        return monitors.firstOrNull { it.account.normalizedRepo == w || it.label == w }
     }
 
     fun cooldownOf(m: Monitor): Pair<Long, String> {

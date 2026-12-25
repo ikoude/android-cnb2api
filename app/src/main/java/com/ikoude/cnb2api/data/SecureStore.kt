@@ -41,6 +41,11 @@ class SecureStore(context: Context) {
                     branch = o.optString("branch", ""),
                     port = o.optInt("port", 0),
                     runStartedAt = o.optLong("runStartedAt", 0L),
+                    availableModels = o.optJSONArray("availableModels")?.let { arr ->
+                        (0 until arr.length()).mapNotNull { i -> arr.optString(i).trim().takeIf { it.isNotBlank() } }
+                    } ?: emptyList(),
+                    defaultModel = o.optString("defaultModel", "").trim(),
+                    modelsCheckedAt = o.optLong("modelsCheckedAt", 0L),
                 )
             }
         } catch (e: Exception) {
@@ -58,7 +63,10 @@ class SecureStore(context: Context) {
                     .put("proxyKey", it.proxyKey.trim())
                     .put("branch", it.branch.trim())
                     .put("port", it.port)
-                    .put("runStartedAt", it.runStartedAt),
+                    .put("runStartedAt", it.runStartedAt)
+                    .put("availableModels", JSONArray(it.availableModels))
+                    .put("defaultModel", it.defaultModel)
+                    .put("modelsCheckedAt", it.modelsCheckedAt),
             )
         }
         prefs.edit().putString("accounts", arr.toString()).apply()
@@ -99,33 +107,36 @@ class SecureStore(context: Context) {
         )
     }
 
-    fun saveSettings(s: AppSettings) {
+    /** 保存并返回「实际生效」的设置：空 gatewayKey 会生成新随机值并回传，避免内存仍为空导致全量 401。 */
+    fun saveSettings(s: AppSettings): AppSettings {
+        val effective = if (s.gatewayKey.isBlank()) s.copy(gatewayKey = newGatewayKey()) else s
         prefs.edit()
-            .putString("models", s.models.trim().ifBlank { "deepseek-v4.1-flash" })
-            .putInt("checkSeconds", s.checkSecondsSafe)
-            .putBoolean("autoStart", s.autoStart)
-            .putString("branch", s.branch.trim().ifBlank { "main" })
-            .putInt("port", s.port.coerceIn(1, 65535))
-            .putInt("gatewayPort", s.gatewayPort.coerceIn(1, 65535))
-            .putString("gatewayKey", s.gatewayKey.trim().ifBlank { newGatewayKey() })
-            .putInt("lowCreditPercent", s.lowCreditPercent.coerceIn(0, 100))
-            .putInt("creditFloorPercent", s.creditFloorPercent.coerceIn(0, 100))
-            .putString("lowCreditMessage", s.lowCreditMessage)
-            .putString("accent", s.accent)
-            .putString("appearance", s.appearance)
-            .putString("listenHost", s.listenHost)
-            .putBoolean("gatewayAutoStart", s.gatewayAutoStart)
-            .putString("tabOrder", s.tabOrder)
-            .putString("hiddenTabs", s.hiddenTabs)
-            .putString("routing", s.routing)
-            .putString("onRateLimit", s.onRateLimit)
-            .putString("webdavUrl", s.webdavUrl.trim())
-            .putString("webdavUser", s.webdavUser)
-            .putString("webdavPassword", s.webdavPassword)
-            .putBoolean("autoBackup", s.autoBackup)
-            .putInt("autoBackupEveryHours", s.autoBackupEveryHours.coerceAtLeast(0))
-            .putString("backupPassword", s.backupPassword)
+            .putString("models", effective.models.trim().ifBlank { "deepseek-v4.1-flash" })
+            .putInt("checkSeconds", effective.checkSecondsSafe)
+            .putBoolean("autoStart", effective.autoStart)
+            .putString("branch", effective.branch.trim().ifBlank { "main" })
+            .putInt("port", effective.port.coerceIn(1, 65535))
+            .putInt("gatewayPort", effective.gatewayPort.coerceIn(1, 65535))
+            .putString("gatewayKey", effective.gatewayKey.trim())
+            .putInt("lowCreditPercent", effective.lowCreditPercent.coerceIn(0, 100))
+            .putInt("creditFloorPercent", effective.creditFloorPercent.coerceIn(0, 100))
+            .putString("lowCreditMessage", effective.lowCreditMessage)
+            .putString("accent", effective.accent)
+            .putString("appearance", effective.appearance)
+            .putString("listenHost", effective.listenHost)
+            .putBoolean("gatewayAutoStart", effective.gatewayAutoStart)
+            .putString("tabOrder", effective.tabOrder)
+            .putString("hiddenTabs", effective.hiddenTabs)
+            .putString("routing", effective.routing)
+            .putString("onRateLimit", effective.onRateLimit)
+            .putString("webdavUrl", effective.webdavUrl.trim())
+            .putString("webdavUser", effective.webdavUser)
+            .putString("webdavPassword", effective.webdavPassword)
+            .putBoolean("autoBackup", effective.autoBackup)
+            .putInt("autoBackupEveryHours", effective.autoBackupEveryHours.coerceAtLeast(0))
+            .putString("backupPassword", effective.backupPassword)
             .apply()
+        return effective
     }
 
     fun clear() = prefs.edit().clear().apply()

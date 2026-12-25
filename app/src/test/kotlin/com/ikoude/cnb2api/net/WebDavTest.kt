@@ -14,6 +14,7 @@ class WebDavTest {
     @Test
     fun targetNormalizesDirectoryAndRejectsBadUrls() {
         assertEquals("http://127.0.0.1:8088/dav/cnb2api-backup.json", WebDav.target("http://127.0.0.1:8088/dav/"))
+        assertEquals("http://127.0.0.1:8088/dav/cnb2api-backup.json", WebDav.target("http://127.0.0.1:8088/dav"))
         assertEquals("http://127.0.0.1:8088/a.json", WebDav.target("http://127.0.0.1:8088/a.json"))
         assertThrows(WebDavException::class.java) { WebDav.target("") }
         assertThrows(WebDavException::class.java) { WebDav.target("ftp://x/y") }

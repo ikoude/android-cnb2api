@@ -88,6 +88,9 @@ data class AccountSnapshot(
     val belowFloor: Boolean,
     val ledger: Ledger?,
     val trend: TrendInfo? = null,
+    val availableModels: List<String> = emptyList(),
+    val defaultModel: String = "",
+    val modelsCheckedAt: Long = 0L,
     /** 冷却结束的绝对时间戳（0 表示未冷却）；不在快照里放“剩余毫秒”，否则每秒都变会导致无谓重组。 */
     val coolingUntil: Long,
     val coolingReason: String,

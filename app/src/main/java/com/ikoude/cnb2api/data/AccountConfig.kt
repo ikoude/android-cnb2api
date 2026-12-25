@@ -9,6 +9,12 @@ data class AccountConfig(
     val port: Int = 0,
     /** 本次观察到工作区进入运行状态的时刻；0 表示未运行。 */
     val runStartedAt: Long = 0L,
+    /** 该账号工作区网关 /v1/models 探测到的模型 id 列表（仅本地保存）。 */
+    val availableModels: List<String> = emptyList(),
+    /** 该账号的默认模型（仅本地保存）。 */
+    val defaultModel: String = "",
+    /** 上次探测模型的时间戳，0 表示从未探测。 */
+    val modelsCheckedAt: Long = 0L,
 ) {
     val normalizedRepo: String get() = normalizeRepo(repo)
     val org: String get() = normalizedRepo.substringBefore("/")

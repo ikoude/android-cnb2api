@@ -32,7 +32,13 @@ object WebDav {
         if (!url.query.isNullOrBlank()) throw WebDavException("WebDAV 地址不要带 ? 查询参数")
         val host = url.host ?: throw WebDavException("WebDAV 地址缺少主机名")
         var path = url.path.orEmpty()
-        if (path.endsWith("/")) path += fileName
+        if (path.endsWith("/") || path.isEmpty()) {
+            path = path + fileName
+        } else {
+            val last = path.substringAfterLast('/')
+            // 没有扩展名（如 .../dav）按目录处理；有文件名（如 a.json）原样使用。
+            if (!last.contains('.')) path = path.trimEnd('/') + "/" + fileName
+        }
         return java.net.URI(url.protocol, null, host, url.port, path, null, null).toString()
     }
 

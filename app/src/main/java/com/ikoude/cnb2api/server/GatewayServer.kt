@@ -327,7 +327,8 @@ class GatewayServer(
         requests++
         val peer = try { session.remoteIpAddress ?: "" } catch (e: Exception) { "" }
         val wanted = header(session, "x-cnb2api-account").orEmpty()
-        val primary = manager.pickUsable()
+        // 指定账号的请求不要推进 roundRobin 游标（它没参与真实分配）。
+        val primary = manager.pickUsable(advance = wanted.isBlank())
         val candidates = linkedSetOf<Monitor>()
         if (primary != null) candidates.add(primary)
         manager.fallbacks(primary).forEach { candidates.add(it) }
@@ -357,7 +358,6 @@ class GatewayServer(
         var attempts = 0
 
         for (m in ordered) {
-            attempts++
             val upstreamUrl = m.url
             if (upstreamUrl.isBlank()) {
                 // 不再阻塞请求线程做完整同步：触发后台同步，本次跳过该账号，等下一轮巡检填好地址。
@@ -365,6 +365,7 @@ class GatewayServer(
                 lastMessage = m.lastError ?: "网关地址尚未就绪"
                 continue
             }
+            attempts++
 
             val builder = Request.Builder().url("$upstreamUrl$uri")
             for ((k, v) in session.headers) {
@@ -375,8 +376,9 @@ class GatewayServer(
             }
             val proxyKey = m.account.proxyKey
             if (proxyKey.isNotBlank()) builder.header("Authorization", "Bearer $proxyKey")
-            val rb = if (body.isEmpty() && (method == "GET" || method == "HEAD")) null
-            else body.toRequestBody(contentType.toMediaTypeOrNull())
+            val attemptBody = fillMissingModel(body, contentType, m.account.defaultModel)
+            val rb = if (attemptBody.isEmpty() && (method == "GET" || method == "HEAD")) null
+            else attemptBody.toRequestBody(contentType.toMediaTypeOrNull())
             builder.method(method, rb)
 
             lastLabel = m.label
@@ -537,7 +539,8 @@ class GatewayServer(
             ?: return json(statusOf(400), JSONObject().put("type", "error")
                 .put("error", JSONObject().put("type", "invalid_request_error").put("message", "不是合法的 JSON")))
         val requestedModel = req.optString("model", "")
-        val fallbackModel = manager.settings.modelList.firstOrNull() ?: "deepseek-v4.1-flash"
+        val accountDefault = manager.pickUsable(advance = false)?.account?.defaultModel?.takeIf { it.isNotBlank() }
+        val fallbackModel = accountDefault ?: manager.settings.modelList.firstOrNull() ?: "deepseek-v4.1-flash"
         val openai = AnthropicConvert.toOpenAI(req, fallbackModel)
         val effectiveModel = openai.optString("model", fallbackModel)
         val stream = req.optBoolean("stream", false)
@@ -557,6 +560,23 @@ class GatewayServer(
         val source = resp.data ?: return json(statusOf(502), JSONObject().put("type", "error")
             .put("error", JSONObject().put("type", "api_error").put("message", "上游没有返回流式响应")))
         return anthropicSse(source, shownModel)
+    }
+
+    /**
+     * 仅当请求 JSON 的 model 缺失/null/空白时，用该候选账号的 defaultModel 补上；
+     * 请求显式带了 model（或 body 不是 JSON）则原样返回，不做改写。
+     */
+    private fun fillMissingModel(body: ByteArray, contentType: String, defaultModel: String): ByteArray {
+        if (defaultModel.isBlank() || body.isEmpty()) return body
+        if (!contentType.lowercase().contains("json")) return body
+        return try {
+            val o = JSONObject(String(body, Charsets.UTF_8))
+            if (o.has("model") && !o.isNull("model") && o.optString("model").isNotBlank()) return body
+            o.put("model", defaultModel)
+            o.toString().toByteArray(Charsets.UTF_8)
+        } catch (e: Exception) {
+            body
+        }
     }
 
     /** 成功响应必须完整读取（尤其非流式 Anthropic），不能截断。 */

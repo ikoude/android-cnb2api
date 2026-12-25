@@ -157,7 +157,13 @@ object Backup {
                 current.add(normalized)
                 added++
             } else {
-                current[at] = normalized
+                // 备份里没有 App 本地的模型探测字段：不要把现有值清空。
+                val old = current[at]
+                current[at] = normalized.copy(
+                    availableModels = if (normalized.availableModels.isEmpty()) old.availableModels else normalized.availableModels,
+                    defaultModel = if (normalized.defaultModel.isBlank()) old.defaultModel else normalized.defaultModel,
+                    modelsCheckedAt = if (normalized.modelsCheckedAt == 0L) old.modelsCheckedAt else normalized.modelsCheckedAt,
+                )
                 replaced++
             }
         }

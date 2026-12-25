@@ -7,8 +7,6 @@ import java.util.Locale
 /** 额度文案与判定。数字全部由这里算，不让用户或界面自己拼。 */
 object QuotaMath {
 
-    fun remainPercent(c: Bucket?): Double? = c?.remainPercent
-
     fun isExhausted(ledger: Ledger?): Boolean = ledger?.credit?.exhausted == true
 
     fun noticeVars(account: String, ledger: Ledger?, threshold: Int): Map<String, String>? {
@@ -61,8 +59,9 @@ object AccountPicker {
         // 只要拿到额度对象就算「已知」；ratio 在 total 无效时为 null。
         val known = credit != null
         val ratio = credit?.remainPercent
-        // 额度明确为 0 也算不能接活：否则保底线设 0 时会把耗尽账号选出来，每轮先吃一次 402。
-        val exhausted = credit != null && credit.remain <= 0.0
+        // 额度明确为 0，或上游已回报 402（creditExhausted）都算不能接活。
+        // 后者在 quota(force=true) 回来前 ledger 的 remain 可能还是旧值，不看过期数字。
+        val exhausted = m.creditExhausted || (credit != null && credit.remain <= 0.0)
         return CreditState(usable, known, ratio, ratio != null && floorPercent > 0 && ratio < floorPercent, exhausted)
     }
 
@@ -77,8 +76,8 @@ object AccountPicker {
         return when {
             !s.usable -> 2 to -1.0
             s.belowFloor -> 1 to -1.0
+            s.exhausted -> 1 to -1.0
             !s.known -> 0 to -1.0
-            (m.ledger?.credit?.remain ?: 0.0) <= 0.0 -> 1 to -1.0
             else -> 0 to (m.ledger?.credit?.remain ?: 0.0).coerceAtLeast(0.0)
         }
     }
@@ -113,7 +112,4 @@ object AccountPicker {
         }
     }
 
-    /** 兼容旧调用：额度优先策略下的最佳账号。 */
-    fun best(list: List<Monitor>, floorPercent: Int): Monitor? =
-        pickByRouting(list, floorPercent, "credit", "").first
 }

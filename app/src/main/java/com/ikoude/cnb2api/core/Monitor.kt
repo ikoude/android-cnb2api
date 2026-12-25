@@ -64,7 +64,8 @@ class Monitor(
     private val autoStart: Boolean get() = settings().autoStart
 
     suspend fun sync(reason: String) {
-        if (syncMutex.isLocked) return
+        // 不要因为已有 sync 在跑就直接 return：noteUpstreamFailure/after-start 的补同步会被静默丢掉。
+        // withLock 会排队等当前轮结束，再用已失效地址/最新状态重跑一次。
         syncMutex.withLock { runSync(reason) }
     }
 
@@ -358,8 +359,18 @@ class Monitor(
     }
 
 
-    fun updateProxyKey(key: String) {
-        if (account.proxyKey != key) account = account.copy(proxyKey = key)
+    /** configure() 复用旧 Monitor 时同步「非身份」账号字段（含新模型字段），不能只改 proxyKey。 */
+    fun updateAccountMeta(next: AccountConfig) {
+        if (account.proxyKey != next.proxyKey || account.availableModels != next.availableModels ||
+            account.defaultModel != next.defaultModel || account.modelsCheckedAt != next.modelsCheckedAt
+        ) {
+            account = account.copy(
+                proxyKey = next.proxyKey,
+                availableModels = next.availableModels,
+                defaultModel = next.defaultModel,
+                modelsCheckedAt = next.modelsCheckedAt,
+            )
+        }
     }
 
     fun state(): WorkState = when {
@@ -392,6 +403,9 @@ class Monitor(
         belowFloor = AccountPicker.creditState(this, settings().creditFloorPercent).belowFloor,
         ledger = ledger,
         trend = trend(),
+        availableModels = account.availableModels,
+        defaultModel = account.defaultModel,
+        modelsCheckedAt = account.modelsCheckedAt,
         coolingUntil = coolingUntil,
         coolingReason = coolingReason,
         notice = QuotaMath.renderNotice(

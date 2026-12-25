@@ -316,12 +316,18 @@ class CnbClient(private val apiBase: String = "https://api.cnb.cool") {
 
     // ---------- 诊断 / 权限探测 ----------
 
-    /** 只取状态码，不读取响应体（用于权限探测，避免下载整份日志）。 */
+    /**
+     * 权限探测用：成功只取状态码（不读大响应体）；失败读取错误报文并抛 ApiException，
+     * 供 probeScopes/probeRepoScopes 从 403 的 Missing required scopes 中提取缺失项。
+     */
     private suspend fun statusOf(path: String, token: String, timeoutMs: Long): Int = withContext(Dispatchers.IO) {
         val client = clientFor(timeoutMs)
         val req = Request.Builder().url(apiBase + path)
             .header("Authorization", "Bearer $token").build()
-        client.newCall(req).execute().use { it.code }
+        client.newCall(req).execute().use { res ->
+            if (res.isSuccessful) res.code
+            else throw toException(res.code, path, res.body?.string().orEmpty())
+        }
     }
 
     /** 严格版 whoAmI：区分 401（令牌无效）与网络/5xx（暂时无法连接）。 */
@@ -450,6 +456,27 @@ class CnbClient(private val apiBase: String = "https://api.cnb.cool") {
         }
     }
 
+    /**
+     * 探测某个账号工作区网关的实际模型清单：GET <url>/v1/models，Bearer 该账号的 PROXY_KEY。
+     * 只在用户点「探测模型」/刷新模型时调用，不会消耗额度（/v1/models 不需额度）。
+     */
+    suspend fun fetchModels(url: String, proxyKey: String): List<String> {
+        val base = url.trim().trimEnd('/')
+        if (base.isBlank()) throw IllegalStateException("工作区地址为空")
+        if (proxyKey.isBlank()) throw IllegalStateException("未配置 PROXY_KEY")
+        val req = Request.Builder().url("$base/v1/models")
+            .header("Authorization", "Bearer $proxyKey")
+            .header("Accept", "application/json").build()
+        val text = withContext(Dispatchers.IO) {
+            clientFor(12_000).newCall(req).execute().use { res ->
+                val body = res.body?.string().orEmpty()
+                if (!res.isSuccessful) throw Exception(explainUpstreamError(res.code, body))
+                body
+            }
+        }
+        return ModelListParser.parse(text)
+    }
+
     private fun explainUpstreamError(status: Int, text: String): String {
         val detail = try {
             val o = JSONObject(text)
@@ -481,4 +508,25 @@ class CnbClient(private val apiBase: String = "https://api.cnb.cool") {
     }
 
     private fun encode(s: String): String = URLEncoder.encode(s, "UTF-8")
+}
+
+
+/** 解析 OpenAI 兼容 /v1/models 响应里的模型 id（data[].id）；也兼容顶层数组与字符串项。 */
+internal object ModelListParser {
+    fun parse(text: String): List<String> {
+        val trimmed = text.trim()
+        val arr: JSONArray = if (trimmed.startsWith("[")) JSONArray(trimmed)
+        else JSONObject(trimmed).optJSONArray("data") ?: JSONArray()
+        val out = ArrayList<String>()
+        for (i in 0 until arr.length()) {
+            val item = arr.opt(i)
+            val id = when (item) {
+                is JSONObject -> item.optString("id").ifBlank { item.optString("name") }
+                is String -> item
+                else -> null
+            }?.trim().orEmpty()
+            if (id.isNotEmpty()) out.add(id)
+        }
+        return out.distinct().take(200)
+    }
 }

@@ -31,6 +31,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _snapshot = MutableStateFlow(manager.snapshot())
     val snapshot: StateFlow<AppSnapshot> = _snapshot.asStateFlow()
 
+    /** 按账号 identity 存「探测模型」的瞬时状态/提示。 */
+    private val _modelProbe = MutableStateFlow<Map<String, String>>(emptyMap())
+    val modelProbe: StateFlow<Map<String, String>> = _modelProbe.asStateFlow()
+
     /**
      * 设置单独成流：AppShell 只关心页签顺序/显隐与主题，不应被账号、日志或统计变化牵连重组。
      */
@@ -92,13 +96,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun saveSettings(next: AppSettings) {
         val old = manager.settings
         manager.updateSettingsOnly(next)
-        _settings.value = next
+        val stored = manager.settings
+        _settings.value = stored
         _themeOverride.value = null
         _tabsOverride.value = null
-        if (old.gatewayPort != next.gatewayPort || old.listenHost != next.listenHost) {
+        if (old.gatewayPort != stored.gatewayPort || old.listenHost != stored.listenHost) {
             scheduleGatewayRestart()
         }
-        scheduleAutoBackup(next)
+        scheduleAutoBackup(stored)
     }
 
     /**
@@ -200,6 +205,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun probeScopes(token: String, org: String): List<String> = cnb.probeScopes(token, org)
 
     suspend fun probeRepoScopes(token: String, repo: String): List<String>? = cnb.probeRepoScopes(token, repo)
+
+    fun probeAccountModels(identity: String) {
+        if (_modelProbe.value[identity] == "探测中…") return
+        _modelProbe.value = _modelProbe.value + (identity to "探测中…")
+        viewModelScope.launch {
+            val msg = manager.probeAccountModels(identity)
+            _modelProbe.value = _modelProbe.value + (identity to msg)
+            notify(msg)
+        }
+    }
+
+    fun setAccountDefaultModel(identity: String, model: String) {
+        if (manager.setAccountDefaultModel(identity, model)) notify("默认模型已设置")
+        else notify("该模型不在此账号的可用模型里")
+    }
 
     suspend fun verifyProxyKey(token: String, repo: String, key: String): String? =
         cnb.verifyProxyKey(token, repo, key, manager.settings.port)

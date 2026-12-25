@@ -193,7 +193,8 @@ fun AccountsScreen(vm: MainViewModel) {
 private fun AccountOverviewCard(accounts: List<AccountSnapshot>) {
     val p = LocalIos.current
     // 额度是按组织算的，同组织多个账号只能算一次（与仪表盘 totalCredit 的 distinctBy(org) 一致）。
-    val orgLedgers = accounts.distinctBy { it.org }.mapNotNull { it.ledger }
+    val orgLedgers = accounts.mapNotNull { a -> a.ledger?.let { a.org to it } }
+        .distinctBy { it.first }.map { it.second }
     val credits = orgLedgers.mapNotNull { it.credit }
     val hourBuckets = orgLedgers.mapNotNull { it.coreHours }
     val usable = accounts.count { it.usable }

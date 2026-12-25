@@ -116,7 +116,8 @@ fun DashboardScreen(vm: MainViewModel) {
     ) {
         IosLargeTitle("仪表盘")
         StatsCard(s)
-        val orgLedgers = s.accounts.distinctBy { it.org }.mapNotNull { it.ledger }
+        val orgLedgers = s.accounts.mapNotNull { a -> a.ledger?.let { a.org to it } }
+            .distinctBy { it.first }.map { it.second }
         val totalCredit = combineBuckets(orgLedgers.mapNotNull { it.credit })
         val totalHours = combineBuckets(orgLedgers.mapNotNull { it.coreHours })
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(p.card)) {
@@ -456,6 +457,7 @@ fun AccountCard(
                     HorizontalDivider(color = p.separator, thickness = 0.5.dp)
                     AccountQuotaSummary("AI credits", "cr", a.ledger?.credit, a.trend)
                     AccountQuotaSummary("核时", "h", a.ledger?.coreHours)
+                    AccountModelsBlock(a, vm)
                     val uptime = formatUptime(a.runningSince)
                     val meta = buildList {
                         if (a.branch.isNotBlank()) add("分支 ${a.branch}")
@@ -495,6 +497,60 @@ fun AccountCard(
                 IosButton("刷新", style = IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) { vm.refreshAccount(a.identity) }
                 if (onDelete != null) {
                     IosButton("删除", style = IosButtonStyle.DESTRUCTIVE, modifier = Modifier.weight(1f)) { onDelete() }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountModelsBlock(a: AccountSnapshot, vm: MainViewModel) {
+    val p = LocalIos.current
+    val probeMap by vm.modelProbe.collectAsStateWithLifecycle()
+    val status = probeMap[a.identity].orEmpty()
+    val busy = status == "探测中…"
+    var picker by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("模型", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
+            Text(
+                if (a.availableModels.isEmpty()) "未探测" else "${a.availableModels.size} 个可用",
+                style = IosText.footnote(), color = if (a.availableModels.isEmpty()) p.secondaryLabel else p.label,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                if (busy) "探测中…" else "探测模型",
+                style = IosText.caption(), color = if (busy) p.gray else p.blue,
+                modifier = Modifier.clickable(enabled = !busy) { vm.probeAccountModels(a.identity) }
+                    .padding(vertical = 4.dp, horizontal = 4.dp),
+            )
+        }
+        if (a.availableModels.isNotEmpty()) {
+            Text(
+                "默认模型：${a.defaultModel.ifBlank { "未设置" }} · 点击选择",
+                style = IosText.caption(), color = p.blue,
+                modifier = Modifier.clickable { picker = true }.padding(vertical = 4.dp),
+            )
+        }
+        if (status.isNotBlank() && !busy) {
+            Text(status, style = IosText.caption(), color = p.secondaryLabel)
+        }
+    }
+    if (picker) {
+        IosDialog(
+            onDismiss = { picker = false }, title = "选择默认模型",
+            confirmText = "关闭", dismissText = "", onConfirm = { picker = false },
+        ) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                a.availableModels.forEach { model ->
+                    IosRow(
+                        title = model,
+                        subtitle = if (model == a.defaultModel) "当前默认" else null,
+                        onClick = { vm.setAccountDefaultModel(a.identity, model); picker = false },
+                    )
                 }
             }
         }
