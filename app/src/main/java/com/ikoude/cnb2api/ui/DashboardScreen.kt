@@ -508,18 +508,22 @@ private fun AccountModelsBlock(a: AccountSnapshot, vm: MainViewModel) {
     val p = LocalIos.current
     val probeMap by vm.modelProbe.collectAsStateWithLifecycle()
     val status = probeMap[a.identity].orEmpty()
-    val busy = status == "探测中…"
+    val busy = status == "探测并验证中…" || status.startsWith("验证中")
     var picker by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("模型", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
             Text(
-                if (a.availableModels.isEmpty()) "未探测" else "已确认 ${a.availableModels.size} 个可用",
+                when {
+                    a.modelsCheckedAt <= 0L -> "未探测"
+                    a.availableModels.isEmpty() -> "0 个可用"
+                    else -> "已验证 ${a.availableModels.size} 个可用"
+                },
                 style = IosText.footnote(), color = if (a.availableModels.isEmpty()) p.secondaryLabel else p.label,
                 modifier = Modifier.weight(1f),
             )
             Text(
-                if (busy) "探测中…" else "探测模型",
+                if (busy) "验证中…" else "探测并验证",
                 style = IosText.caption(), color = if (busy) p.gray else p.blue,
                 modifier = Modifier.clickable(enabled = !busy) { vm.probeAccountModels(a.identity) }
                     .padding(vertical = 4.dp, horizontal = 4.dp),
@@ -532,7 +536,7 @@ private fun AccountModelsBlock(a: AccountSnapshot, vm: MainViewModel) {
                 modifier = Modifier.clickable { picker = true }.padding(vertical = 4.dp),
             )
         }
-        if (status.isNotBlank() && !busy) {
+        if (status.isNotBlank()) {
             Text(status, style = IosText.caption(), color = p.secondaryLabel)
         }
     }

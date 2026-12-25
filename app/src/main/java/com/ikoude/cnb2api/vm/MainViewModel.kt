@@ -207,8 +207,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun probeRepoScopes(token: String, repo: String): List<String>? = cnb.probeRepoScopes(token, repo)
 
     fun probeAccountModels(identity: String) {
-        if (_modelProbe.value[identity] == "探测中…") return
-        _modelProbe.value = _modelProbe.value + (identity to "探测中…")
+        val cur = _modelProbe.value[identity].orEmpty()
+        if (cur == "探测并验证中…" || cur.startsWith("验证中")) return
+        _modelProbe.value = _modelProbe.value + (identity to "探测并验证中…")
         viewModelScope.launch {
             val msg = manager.probeAccountModels(identity) { p ->
                 _modelProbe.value = _modelProbe.value + (identity to p)

@@ -186,7 +186,7 @@ class AccountManager(private val store: SecureStore) {
                 if (ok) usable.add(model)
             }
             updateAccountModels(identity, usable)
-            "已列 ${listed.size} 个模型 · 验证通过 ${usable.size} 个可用"
+            "已探测 ${listed.size} 个模型 · 其中 ${usable.size} 个可用"
         } catch (e: Exception) {
             "探测失败 · ${e.message ?: e.javaClass.simpleName}"
         }
