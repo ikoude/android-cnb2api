@@ -208,8 +208,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun probeAccountModels(identity: String) {
         val cur = _modelProbe.value[identity].orEmpty()
-        if (cur == "探测并验证中…" || cur.startsWith("验证中")) return
-        _modelProbe.value = _modelProbe.value + (identity to "探测并验证中…")
+        if (cur.startsWith("探测中")) return
+        _modelProbe.value = _modelProbe.value + (identity to "探测中…")
         viewModelScope.launch {
             val msg = manager.probeAccountModels(identity) { p ->
                 _modelProbe.value = _modelProbe.value + (identity to p)

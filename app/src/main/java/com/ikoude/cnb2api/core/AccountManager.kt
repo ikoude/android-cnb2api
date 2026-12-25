@@ -180,13 +180,13 @@ class AccountManager(private val store: SecureStore) {
             if (listed.isEmpty()) return "响应里没有模型"
             val usable = ArrayList<String>()
             for ((i, model) in listed.withIndex()) {
-                onProgress("验证中 ${i + 1}/${listed.size} · $model")
+                onProgress("探测中 · $model")
                 val (ok, _) = runCatching { cnb.verifyModelChat(url, m.account.proxyKey, model) }
                     .getOrDefault(false to "")
                 if (ok) usable.add(model)
             }
             updateAccountModels(identity, usable)
-            "已探测 ${listed.size} 个模型 · 其中 ${usable.size} 个可用"
+            if (usable.isEmpty()) "没有探测到可用模型" else "已找到 ${usable.size} 个可用模型"
         } catch (e: Exception) {
             "探测失败 · ${e.message ?: e.javaClass.simpleName}"
         }
