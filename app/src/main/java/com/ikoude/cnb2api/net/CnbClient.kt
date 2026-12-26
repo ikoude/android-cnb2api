@@ -137,8 +137,14 @@ class CnbClient(private val apiBase: String = "https://api.cnb.cool") {
             val total = obj?.optLong("total", -1) ?: -1
             if (total > 0 && all.size >= total) break
         }
-        if (repo.isBlank()) all.toList()
-        else all.filter { repoOfRecord(it.optString("slug", ""), it.optString("repo_url", "")) == repo }
+        if (repo.isBlank()) return@withContext all.toList()
+        val matched = all.filter { repoOfRecord(it.optString("slug", ""), it.optString("repo_url", "")) == repo }
+        if (matched.none { it.optString("status", "") == "running" }) {
+            // /workspace/list 看不到云原生开发环境（如按组织身份启动的 full 分支）时，
+            // 从 vscode Workspace 构建记录里补一条“running”的虚拟工作区。
+            return@withContext matched + activeWorkspaceRowsFromBuilds(token, repo)
+        }
+        matched
     }
 
     fun pickWorkspace(rows: List<JSONObject>, branch: String = ""): JSONObject? {
@@ -571,28 +577,38 @@ class CnbClient(private val apiBase: String = "https://api.cnb.cool") {
         return "$hint · HTTP $status" + if (detail.isNotBlank()) " · ${detail.take(300)}" else ""
     }
 
-    /**
-     * 云原生开发环境（vscode Workspace）有时不在 /workspace/list 里（例如按组织身份启动、或
-     * 分支为 full 时）。构建历史里 event=vscode / title=Workspace 的 pending/running 记录
-     * 就是正在运行的项目；返回它的分支（targetRef）作为兜底。
-     * 需要 repo-cnb-history:r；缺权限时静默返回 null。
-     */
-    private suspend fun pendingWorkspaceBranch(token: String, repo: String): String? = try {
+    /** 读一个仓库的构建历史（需要 repo-cnb-history:r；无权限时抛错，由调用方吞掉）。 */
+    private suspend fun buildLogRows(token: String, repo: String): List<JSONObject> {
         val text = get("/$repo/-/build/logs?page=1&page_size=100", token, 15_000)
         val t = text.trimStart()
         val arr: JSONArray = if (t.startsWith("[")) JSONArray(text)
         else JSONObject(text).optJSONArray("data") ?: JSONObject(text).optJSONArray("list") ?: JSONArray()
-        var best: JSONObject? = null
-        for (i in 0 until arr.length()) {
-            val b = arr.optJSONObject(i) ?: continue
-            val isWorkspace = b.optString("event") == "vscode" || b.optString("title") == "Workspace"
-            val st = b.optString("status").lowercase()
-            if (isWorkspace && (st == "pending" || st == "running")) {
-                if (best == null || tsOf(b) > tsOf(best)) best = b
-            }
+        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+    }
+
+    /**
+     * 云原生开发环境（vscode Workspace）有时不在 /workspace/list 里（例如按组织身份启动、或
+     * 分支为 full 时）。构建历史里 event=vscode / title=Workspace 的 pending/running 记录
+     * 就是正在运行的项目；把它们转成和 /workspace/list 一样的“running”工作区记录。
+     */
+    private suspend fun activeWorkspaceRowsFromBuilds(token: String, repo: String): List<JSONObject> = try {
+        buildLogRows(token, repo).filter {
+            val isWorkspace = it.optString("event") == "vscode" || it.optString("title") == "Workspace"
+            val st = it.optString("status").lowercase()
+            isWorkspace && (st == "pending" || st == "running") && it.optString("sn").isNotBlank()
+        }.map { b ->
+            JSONObject()
+                .put("sn", b.optString("sn"))
+                .put("slug", b.optString("slug").ifBlank { repo })
+                .put("branch", b.optString("targetRef").ifBlank { b.optString("sourceRef") })
+                .put("status", "running")
+                .put("create_time", b.optString("createTime"))
+                .put("repo_url", "https://cnb.cool/$repo")
         }
-        best?.let { b -> b.optString("targetRef").ifBlank { b.optString("sourceRef") }.ifBlank { null } }
-    } catch (e: Exception) { null }
+    } catch (e: Exception) { emptyList() }
+
+    private suspend fun pendingWorkspaceBranch(token: String, repo: String): String? =
+        activeWorkspaceRowsFromBuilds(token, repo).firstOrNull()?.optString("branch")?.ifBlank { null }
 
     suspend fun listOrgRepos(token: String, org: String): List<RepoOption> {
         val wanted = org.trim()
