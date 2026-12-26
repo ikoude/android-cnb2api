@@ -83,7 +83,7 @@ class Monitor(
         }
         try {
             val rows = cnb.listWorkspaces(account.token, account.normalizedRepo)
-            val row = cnb.pickWorkspace(rows)
+            val row = cnb.pickWorkspace(rows, startBranch)
             val nextLifecycle = cnb.lifecycleOf(row)
             lifecycle = nextLifecycle
             // 不能用 create_time：那是工作区创建时间，不是本次运行开始时间。

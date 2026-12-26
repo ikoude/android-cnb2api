@@ -66,6 +66,7 @@ import com.ikoude.cnb2api.data.AccountConfig
 import com.ikoude.cnb2api.data.AccountSnapshot
 import com.ikoude.cnb2api.data.num1
 import com.ikoude.cnb2api.data.OrgOption
+import com.ikoude.cnb2api.data.RepoOption
 import com.ikoude.cnb2api.ui.ios.IosBadge
 import com.ikoude.cnb2api.ui.ios.IosButton
 import com.ikoude.cnb2api.ui.ios.IosButtonStyle
@@ -497,7 +498,7 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
     var token by remember { mutableStateOf("") }
     var orgs by remember { mutableStateOf<List<OrgOption>>(emptyList()) }
     var org by remember { mutableStateOf("") }
-    var repos by remember { mutableStateOf<List<Pair<String, Boolean>>>(emptyList()) }
+    var repos by remember { mutableStateOf<List<RepoOption>>(emptyList()) }
     var repo by remember { mutableStateOf("") }
     var proxyKey by remember { mutableStateOf("") }
     var branch by remember { mutableStateOf("") }
@@ -563,8 +564,13 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
                             Text("组织：$org", style = IosText.caption(), color = p.blue)
                         }
                         Text("选择仓库（优先选「运行中」的）", style = IosText.footnote(), color = p.secondaryLabel)
-                        repos.forEach { (name, running) ->
-                            SelectRow("$name${if (running) " · 运行中" else ""}", name == repo) { repo = name }
+                        repos.forEach { opt ->
+                            val label = opt.repo + (if (opt.running) " · 运行中" else "") +
+                                (if (opt.branch.isNotBlank()) " · ${opt.branch}" else "")
+                            SelectRow(label, opt.repo == repo) {
+                                repo = opt.repo
+                                if (opt.branch.isNotBlank()) branch = opt.branch
+                            }
                         }
                         IosFieldRow("或手填", repo, { repo = it }, "组织/仓库", showDivider = false)
                         if (scopeMissing.isNotEmpty()) {
@@ -641,7 +647,8 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
                             busy = true
                             scope.launch {
                                 repos = vm.probeRepos(token.trim(), org)
-                                repo = repos.firstOrNull()?.first ?: ""
+                                repo = repos.firstOrNull()?.repo ?: ""
+                                branch = repos.firstOrNull()?.branch.orEmpty()
                                 scopeMissing = runCatching { vm.probeScopes(token.trim(), org) }.getOrDefault(emptyList())
                                 step = 3
                                 busy = false

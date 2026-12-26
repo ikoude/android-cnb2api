@@ -199,7 +199,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         Result.failure(e)
     }
 
-    suspend fun probeRepos(token: String, org: String): List<Pair<String, Boolean>> =
+    suspend fun probeRepos(token: String, org: String): List<com.ikoude.cnb2api.data.RepoOption> =
         cnb.listOrgRepos(token, org)
 
     suspend fun probeScopes(token: String, org: String): List<String> = cnb.probeScopes(token, org)

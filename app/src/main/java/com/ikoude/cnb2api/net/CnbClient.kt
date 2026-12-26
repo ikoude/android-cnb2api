@@ -3,6 +3,9 @@ package com.ikoude.cnb2api.net
 import com.ikoude.cnb2api.data.Lifecycle
 import com.ikoude.cnb2api.data.OrgOption
 import com.ikoude.cnb2api.data.Ledger
+import com.ikoude.cnb2api.data.RepoOption
+import com.ikoude.cnb2api.data.isOrgName
+import com.ikoude.cnb2api.data.orgOf
 import com.ikoude.cnb2api.data.repoOfRecord
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -116,26 +119,37 @@ class CnbClient(private val apiBase: String = "https://api.cnb.cool") {
         val pageSize = 100
         for (page in 1..10) {
             val text = get("/workspace/list?page=$page&page_size=$pageSize", token)
-            val body = runCatching { JSONObject(text) }.getOrNull() ?: break
-            val arr = body.optJSONArray("list") ?: body.optJSONArray("data") ?: JSONArray()
+            val t = text.trimStart()
+            val obj = if (t.startsWith("[")) null else runCatching { JSONObject(text) }.getOrNull()
+            val arr: JSONArray = if (t.startsWith("[")) {
+                runCatching { JSONArray(text) }.getOrNull() ?: JSONArray()
+            } else {
+                obj?.optJSONArray("list") ?: obj?.optJSONArray("data") ?: JSONArray()
+            }
             val rows = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
             all.addAll(rows)
             if (rows.isEmpty()) break
-            val more = if (body.has("hasMore")) body.optBoolean("hasMore")
-            else if (body.has("has_more")) body.optBoolean("has_more")
-            else rows.size == pageSize
-            if (!more) break
-            val total = body.optLong("total", -1)
+            val hasMore: Boolean? = if (obj == null) null
+                else if (obj.has("hasMore")) obj.optBoolean("hasMore")
+                else if (obj.has("has_more")) obj.optBoolean("has_more") else null
+            if (hasMore == false) break
+            if (hasMore == null && rows.size < pageSize) break
+            val total = obj?.optLong("total", -1) ?: -1
             if (total > 0 && all.size >= total) break
         }
         if (repo.isBlank()) all.toList()
         else all.filter { repoOfRecord(it.optString("slug", ""), it.optString("repo_url", "")) == repo }
     }
 
-    fun pickWorkspace(rows: List<JSONObject>): JSONObject? {
+    fun pickWorkspace(rows: List<JSONObject>, branch: String = ""): JSONObject? {
         if (rows.isEmpty()) return null
-        val running = rows.filter { it.optString("status", "") == "running" }
-        val pool = if (running.isNotEmpty()) running else rows
+        val wanted = branch.trim()
+        val sameBranch = if (wanted.isBlank()) rows
+        else rows.filter { it.optString("branch", "").trim().equals(wanted, ignoreCase = true) }
+        // 账号配置了分支时优先同分支的工作区；没有该分支的记录才退回全体，避免漏掉可用工作区。
+        val candidates = sameBranch.ifEmpty { rows }
+        val running = candidates.filter { it.optString("status", "") == "running" }
+        val pool = if (running.isNotEmpty()) running else candidates
         return pool.maxByOrNull { tsOf(it) }
     }
 
@@ -379,43 +393,80 @@ class CnbClient(private val apiBase: String = "https://api.cnb.cool") {
     } catch (e: Exception) { null }
 
     suspend fun listRepos(token: String): List<String> = try {
-        val text = get("/user/repos?page=1&page_size=100", token, 15_000)
-        val arr = if (text.trimStart().startsWith("[")) JSONArray(text)
-        else JSONObject(text).optJSONArray("list") ?: JSONArray()
-        (0 until arr.length()).mapNotNull { i ->
-            val o = arr.optJSONObject(i) ?: return@mapNotNull null
-            val path = o.optString("path", "").ifBlank {
-                val owner = o.optString("owner", "")
-                val name = o.optString("name", "")
-                if (owner.isNotBlank() && name.isNotBlank()) "$owner/$name" else name
+        val out = linkedSetOf<String>()
+        val pageSize = 100
+        for (page in 1..20) {
+            val text = get("/user/repos?page=$page&page_size=$pageSize", token, 15_000)
+            val t = text.trimStart()
+            val obj = if (t.startsWith("[")) null else runCatching { JSONObject(text) }.getOrNull()
+            val arr: JSONArray = if (t.startsWith("[")) {
+                runCatching { JSONArray(text) }.getOrNull() ?: JSONArray()
+            } else {
+                obj?.optJSONArray("list") ?: obj?.optJSONArray("data") ?: JSONArray()
             }
-            path.ifBlank { null }?.let { com.ikoude.cnb2api.data.normalizeRepo(it) }.takeUnless { it.isNullOrBlank() }
-        }.distinct()
+            val rows = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+            for (o in rows) {
+                val path = o.optString("path", "").ifBlank {
+                    val owner = o.optString("owner", "")
+                    val name = o.optString("name", "")
+                    if (owner.isNotBlank() && name.isNotBlank()) "$owner/$name" else name
+                }
+                val repo = com.ikoude.cnb2api.data.normalizeRepo(path)
+                if (repo.isNotBlank()) out.add(repo)
+            }
+            if (rows.isEmpty()) break
+            val hasMore: Boolean? = if (obj == null) null
+                else if (obj.has("hasMore")) obj.optBoolean("hasMore")
+                else if (obj.has("has_more")) obj.optBoolean("has_more") else null
+            if (hasMore == false) break
+            if (hasMore == null && rows.size < pageSize) break
+            val total = obj?.optLong("total", -1) ?: -1
+            if (total > 0 && out.size >= total) break
+        }
+        out.toList()
     } catch (e: Exception) { emptyList() }
 
-    suspend fun listOrgs(token: String): List<String> {
+    suspend fun listOrgs(token: String, knownUsername: String? = null): List<String> {
         val out = linkedSetOf<String>()
         val repos = listRepos(token)
-        for (repo in repos) repo.substringBefore("/").takeIf { it.isNotBlank() }?.let { out.add(it) }
-        // 用户名只在它自己名下确有仓库时才作为命名空间列出（个人空间）。
-        val username = whoAmI(token)
-        if (username != null && repos.any { it.startsWith("$username/") }) out.add(username)
+        for (repo in repos) orgOf(repo).takeIf { it.isNotBlank() }?.let { out.add(it) }
         try {
-            val text = get("/user/groups?page=1&page_size=50", token, 12_000)
-            val arr = if (text.trimStart().startsWith("[")) JSONArray(text)
-            else JSONObject(text).optJSONArray("list") ?: JSONArray()
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                (o.optString("path", "").ifBlank { o.optString("name", "") })
-                    .takeIf { it.isNotBlank() }?.let { out.add(it) }
+            val username = knownUsername?.trim().orEmpty().ifBlank { whoAmI(token).orEmpty() }
+            // 用户名只在它自己名下确有仓库时才作为命名空间列出（个人空间）。
+            if (isOrgName(username) && repos.any { orgOf(it) == username }) out.add(username)
+        } catch (_: Exception) { }
+        try {
+            val pageSize = 50
+            for (page in 1..20) {
+                val text = get("/user/groups?page=$page&page_size=$pageSize", token, 12_000)
+                val t = text.trimStart()
+                val obj = if (t.startsWith("[")) null else runCatching { JSONObject(text) }.getOrNull()
+                val arr: JSONArray = if (t.startsWith("[")) {
+                    runCatching { JSONArray(text) }.getOrNull() ?: JSONArray()
+                } else {
+                    obj?.optJSONArray("list") ?: obj?.optJSONArray("data") ?: JSONArray()
+                }
+                val rows = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+                for (o in rows) {
+                    val name = o.optString("path", "").ifBlank { o.optString("name", "") }
+                        .trim().trim('/')
+                    if (name.isBlank() || name.contains('/')) continue
+                    if (isOrgName(name)) out.add(name)
+                }
+                if (rows.isEmpty()) break
+                val hasMore: Boolean? = if (obj == null) null
+                    else if (obj.has("hasMore")) obj.optBoolean("hasMore")
+                    else if (obj.has("has_more")) obj.optBoolean("has_more") else null
+                if (hasMore == false) break
+                if (hasMore == null && rows.size < pageSize) break
             }
-        } catch (e: Exception) { /* 忽略 */ }
+        } catch (_: Exception) { }
         return out.toList()
     }
 
     suspend fun listOrgDetails(token: String): List<OrgOption> = coroutineScope {
-        val names = listOrgs(token)
         val me = whoAmI(token)
+        val names = listOrgs(token, me)
         names.map { name ->
             async {
                 val credit = try { readQuota(token, name, 6_000).credit } catch (e: Exception) { null }
@@ -520,17 +571,32 @@ class CnbClient(private val apiBase: String = "https://api.cnb.cool") {
         return "$hint · HTTP $status" + if (detail.isNotBlank()) " · ${detail.take(300)}" else ""
     }
 
-    suspend fun listOrgRepos(token: String, org: String): List<Pair<String, Boolean>> {
-        val rows = try { listWorkspaces(token) } catch (e: Exception) { emptyList() }
-        val byRepo = linkedMapOf<String, Boolean>()
+    suspend fun listOrgRepos(token: String, org: String): List<RepoOption> {
+        val wanted = org.trim()
+        if (wanted.isBlank()) return emptyList()
+        val rows = try { listWorkspaces(token, "") } catch (e: Exception) { emptyList() }
+        val known = try { listRepos(token) } catch (e: Exception) { emptyList() }
+        val knownSet = known.toSet()
+        val byRepo = linkedMapOf<String, RepoOption>()
+        val bestAt = mutableMapOf<String, Long>()
         for (row in rows) {
             val repo = repoOfRecord(row.optString("slug", ""), row.optString("repo_url", ""))
-            if (!repo.startsWith("$org/")) continue
+            if (repo.isBlank() || orgOf(repo) != wanted) continue
+            // 只保留当前 /user/repos 里仍存在的仓库，剔除已删除/改名的历史工作区记录。
+            if (knownSet.isNotEmpty() && repo !in knownSet) continue
             val running = row.optString("status", "") == "running"
-            if (!byRepo.containsKey(repo) || (running && !byRepo[repo]!!)) byRepo[repo] = running
+            val branch = row.optString("branch", "").trim()
+            val at = tsOf(row)
+            val cur = byRepo[repo]
+            if (cur == null || (running && !cur.running) || (running == cur.running && at > (bestAt[repo] ?: -1L))) {
+                byRepo[repo] = RepoOption(repo, running, branch)
+                bestAt[repo] = at
+            }
         }
-        for (repo in listRepos(token)) if (repo.startsWith("$org/") && !byRepo.containsKey(repo)) byRepo[repo] = false
-        return byRepo.toList().sortedByDescending { it.second }
+        for (repo in known) {
+            if (orgOf(repo) == wanted && !byRepo.containsKey(repo)) byRepo[repo] = RepoOption(repo, false, "")
+        }
+        return byRepo.values.toList().sortedByDescending { it.running }
     }
 
     private fun encode(s: String): String = URLEncoder.encode(s, "UTF-8")

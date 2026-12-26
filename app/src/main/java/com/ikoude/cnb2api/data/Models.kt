@@ -40,6 +40,9 @@ data class LogLine(val time: String, val text: String, val level: LogLevel)
 
 data class OrgOption(val name: String, val personal: Boolean, val credit: Bucket?)
 
+/** 添加账号的仓库候选：是否已有运行中的工作区，以及该工作区分支（用于回填「分支」）。 */
+data class RepoOption(val repo: String, val running: Boolean = false, val branch: String = "")
+
 data class Ledger(
     val credit: Bucket? = null,
     val coreHours: Bucket? = null,
