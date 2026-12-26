@@ -532,7 +532,7 @@ private fun modelBase(id: String): String = id.substringBefore(" · ").trim().if
 private fun modelRate(id: String): String = if (" · " in id) id.substringAfter(" · ").trim() else ""
 
 @Composable
-private fun AccountModelsDialog(a: AccountSnapshot, vm: MainViewModel, onDismiss: () -> Unit) {
+internal fun AccountModelsDialog(a: AccountSnapshot, vm: MainViewModel, onDismiss: () -> Unit) {
     val p = LocalIos.current
     val probeMap by vm.modelProbe.collectAsStateWithLifecycle()
     val status = probeMap[a.identity].orEmpty()

@@ -69,6 +69,9 @@ import com.ikoude.cnb2api.data.OrgOption
 import com.ikoude.cnb2api.data.RepoOption
 import com.ikoude.cnb2api.ui.ios.IosBadge
 import com.ikoude.cnb2api.ui.ios.IosButton
+import com.ikoude.cnb2api.ui.ios.IosChevron
+import com.ikoude.cnb2api.ui.ios.IosDialog
+import com.ikoude.cnb2api.ui.ios.IosRow
 import com.ikoude.cnb2api.ui.ios.IosButtonStyle
 import com.ikoude.cnb2api.ui.ios.IosDragHandle
 import com.ikoude.cnb2api.ui.ios.IosFieldRow
@@ -84,11 +87,14 @@ import kotlinx.coroutines.launch
 fun AccountsScreen(vm: MainViewModel) {
     val s by vm.snapshot.collectAsStateWithLifecycle()
     val batchProbing by vm.batchProbing.collectAsStateWithLifecycle()
+    val batchProgress by vm.batchProgress.collectAsStateWithLifecycle()
     val focusId by vm.focusAccount.collectAsStateWithLifecycle()
     val p = LocalIos.current
     var showAdd by rememberSaveable { mutableStateOf(false) }
     var expandedIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var reorderMode by remember { mutableStateOf(false) }
+    var showModelManagement by rememberSaveable { mutableStateOf(false) }
+    var modelManageId by rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(focusId) {
         if (focusId != null) {
@@ -104,7 +110,7 @@ fun AccountsScreen(vm: MainViewModel) {
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IosLargeTitle("账号", modifier = Modifier.weight(1f))
-            IosIconButton(R.drawable.ic_refresh, "刷新全部", onClick = { vm.refreshAll() })
+            IosIconButton(R.drawable.ic_refresh, "刷新并探测模型", onClick = { vm.refreshAndProbeAll() })
             Spacer(Modifier.width(8.dp))
             IosIconButton(R.drawable.ic_add, "添加账号", onClick = { showAdd = true })
         }
@@ -115,14 +121,18 @@ fun AccountsScreen(vm: MainViewModel) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    if (reorderMode) "拖动右侧把手调整顺序" else "共 ${s.accounts.size} 个账号",
+                    when {
+                        reorderMode -> "拖动右侧把手调整顺序"
+                        batchProbing -> batchProgress.ifBlank { "处理中…" }
+                        else -> "共 ${s.accounts.size} 个账号"
+                    },
                     style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.weight(1f),
                 )
                 if (!reorderMode) {
                     Text(
-                        if (batchProbing) "探测中…" else "全量探测",
-                        style = IosText.caption(), color = if (batchProbing) p.gray else p.blue,
-                        modifier = Modifier.clickable(enabled = !batchProbing) { vm.probeAllAccountModels() }
+                        "模型管理",
+                        style = IosText.caption(), color = p.blue,
+                        modifier = Modifier.clickable { showModelManagement = true }
                             .padding(vertical = 6.dp, horizontal = 4.dp),
                     )
                     Text(
@@ -195,6 +205,36 @@ fun AccountsScreen(vm: MainViewModel) {
         onDismiss = { showAdd = false },
         onSaved = { id -> expandedIds = expandedIds + id },
     )
+    if (showModelManagement) ModelManagementDialog(
+        accounts = s.accounts,
+        onPick = { id -> showModelManagement = false; modelManageId = id },
+        onDismiss = { showModelManagement = false },
+    )
+    val manageAcct = modelManageId?.let { id -> s.accounts.firstOrNull { it.identity == id } }
+    if (manageAcct != null) AccountModelsDialog(manageAcct, vm) { modelManageId = null }
+}
+
+@Composable
+private fun ModelManagementDialog(accounts: List<AccountSnapshot>, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    val p = LocalIos.current
+    IosDialog(onDismiss = onDismiss, title = "模型管理", confirmText = "关闭", dismissText = "", onConfirm = onDismiss) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text("点击账号可设置默认模型 / 探测模型", style = IosText.caption(), color = p.secondaryLabel)
+            accounts.forEach { a ->
+                val sub = if (a.modelsCheckedAt <= 0L) "模型未探测"
+                else "模型 ${a.availableModels.size} 个 · 默认 ${a.defaultModel.substringBefore(" · ").ifBlank { "未设置" }}"
+                IosRow(
+                    title = a.label,
+                    subtitle = sub,
+                    trailing = { IosChevron(false) },
+                    onClick = { onPick(a.identity) },
+                )
+            }
+        }
+    }
 }
 
 @Composable

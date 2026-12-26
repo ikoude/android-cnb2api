@@ -38,6 +38,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val modelProbe: StateFlow<Map<String, String>> = _modelProbe.asStateFlow()
     private val _batchProbing = MutableStateFlow(false)
     val batchProbing: StateFlow<Boolean> = _batchProbing.asStateFlow()
+    private val _batchProgress = MutableStateFlow("")
+    val batchProgress: StateFlow<String> = _batchProgress.asStateFlow()
 
     /**
      * 设置单独成流：AppShell 只关心页签顺序/显隐与主题，不应被账号、日志或统计变化牵连重组。
@@ -228,13 +230,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         else notify("该模型不在此账号的可用模型里")
     }
 
-    /** 统一探测所有账号的模型（逐个验过才计入可用）。 */
-    fun probeAllAccountModels() {
+    /**
+     * 顶部刷新按钮：先刷新所有账号（等工作区状态同步完），再并发探测所有账号的模型。
+     * 通过 _batchProgress 给顶部显示步骤进度。
+     */
+    fun refreshAndProbeAll() {
         if (_batchProbing.value) return
         val ids = manager.all().map { it.identity }
         if (ids.isEmpty()) return
         _batchProbing.value = true
         viewModelScope.launch {
+            _batchProgress.value = "刷新账号中…"
+            try { manager.refreshAllAndWait() } catch (_: Exception) { }
+            val total = ids.size
+            val done = java.util.concurrent.atomic.AtomicInteger(0)
+            _batchProgress.value = "探测模型 0/$total…"
             val messages = ids.map { id ->
                 async {
                     _modelProbe.value = _modelProbe.value + (id to "探测中…")
@@ -242,14 +252,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         _modelProbe.value = _modelProbe.value + (id to st)
                     }
                     _modelProbe.value = _modelProbe.value + (id to msg)
+                    _batchProgress.value = "探测模型 ${done.incrementAndGet()}/$total…"
                     msg
                 }
             }.awaitAll()
             _batchProbing.value = false
+            _batchProgress.value = ""
             val withModels = messages.count { it.startsWith("已找到") }
-            notify("全量探测完成 · $withModels/${ids.size} 个账号有可用模型")
+            notify("刷新并探测完成 · $withModels/${ids.size} 个账号有可用模型")
         }
     }
+
+    /** 保留给旧调用方：只探测所有账号的模型。 */
+    fun probeAllAccountModels() = refreshAndProbeAll()
 
     suspend fun verifyProxyKey(token: String, repo: String, key: String): String? =
         cnb.verifyProxyKey(token, repo, key, manager.settings.port)

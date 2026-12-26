@@ -12,6 +12,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -296,6 +299,11 @@ class AccountManager(private val store: SecureStore) {
 
     fun refreshAll() {
         scope.launch { monitors.forEach { it.sync("probe") } }
+    }
+
+    /** 刷新全部账号并等待每个 sync 完成（供「刷新+探测模型」串起来用）。 */
+    suspend fun refreshAllAndWait() = coroutineScope {
+        monitors.toList().map { async { it.sync("probe") } }.awaitAll()
     }
 
     /** 连接自检：逐账号主动探测，返回可直接给界面展示的结果。 */
