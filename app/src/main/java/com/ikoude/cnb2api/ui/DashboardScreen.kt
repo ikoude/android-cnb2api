@@ -457,15 +457,10 @@ fun AccountCard(
                     HorizontalDivider(color = p.separator, thickness = 0.5.dp)
                     AccountQuotaSummary("AI credits", "cr", a.ledger?.credit, a.trend)
                     AccountQuotaSummary("核时", "h", a.ledger?.coreHours)
+                    HorizontalDivider(color = p.separator, thickness = 0.5.dp)
                     AccountModelsRow(a, vm)
-                    Row(
-                        Modifier.fillMaxWidth().clickable { detailOpen = true }.padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("详情", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
-                        Text("网关地址 · 分支 · 运行 · 最近检查", style = IosText.caption(), color = p.secondaryLabel,
-                            modifier = Modifier.weight(1f))
-                        IosChevron(false)
+                    IosButton("查看账号详情", style = IosButtonStyle.TINTED, modifier = Modifier.fillMaxWidth()) {
+                        detailOpen = true
                     }
                 }
             }
@@ -526,21 +521,26 @@ private fun AccountModelsRow(a: AccountSnapshot, vm: MainViewModel) {
     val status = probeMap[a.identity].orEmpty()
     val busy = status.startsWith("探测中")
     var dialog by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth().clickable { dialog = true }.padding(vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("模型", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
-        val brief = when {
-            busy -> "探测中…"
-            a.modelsCheckedAt <= 0L -> "未探测"
-            a.availableModels.isEmpty() -> "0 个可用"
-            else -> "可用 ${a.availableModels.size} 个"
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("模型", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
+            if (busy) {
+                Text("探测中…", style = IosText.footnote(), color = p.gray, modifier = Modifier.weight(1f))
+            } else if (a.modelsCheckedAt <= 0L) {
+                Text("未探测", style = IosText.footnote(), color = p.secondaryLabel, modifier = Modifier.weight(1f))
+            } else {
+                IosBadge("可用 ${a.availableModels.size} 个", if (a.availableModels.isEmpty()) p.gray else p.blue)
+                Spacer(Modifier.weight(1f))
+            }
+            IosButton("管理", style = IosButtonStyle.TINTED, modifier = Modifier.width(56.dp)) { dialog = true }
         }
-        val summary = brief + if (a.defaultModel.isNotBlank()) " · 默认 ${a.defaultModel}" else ""
-        Text(summary, style = IosText.footnote(), color = if (a.availableModels.isEmpty()) p.secondaryLabel else p.label,
-            modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text("管理 ›", style = IosText.caption(), color = p.blue, modifier = Modifier.padding(start = 6.dp))
+        if (a.defaultModel.isNotBlank()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("默认模型", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
+                Text(a.defaultModel, style = IosText.footnote(), color = p.label, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            }
+        }
     }
     if (dialog) AccountModelsDialog(a, vm) { dialog = false }
 }
