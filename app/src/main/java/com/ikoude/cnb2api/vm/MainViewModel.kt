@@ -34,6 +34,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 按账号 identity 存「探测模型」的瞬时状态/提示。 */
     private val _modelProbe = MutableStateFlow<Map<String, String>>(emptyMap())
     val modelProbe: StateFlow<Map<String, String>> = _modelProbe.asStateFlow()
+    private val _batchProbing = MutableStateFlow(false)
+    val batchProbing: StateFlow<Boolean> = _batchProbing.asStateFlow()
 
     /**
      * 设置单独成流：AppShell 只关心页签顺序/显隐与主题，不应被账号、日志或统计变化牵连重组。
@@ -222,6 +224,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun setAccountDefaultModel(identity: String, model: String) {
         if (manager.setAccountDefaultModel(identity, model)) notify("默认模型已设置")
         else notify("该模型不在此账号的可用模型里")
+    }
+
+    /** 统一探测所有账号的模型（逐个验过才计入可用）。 */
+    fun probeAllAccountModels() {
+        if (_batchProbing.value) return
+        val ids = manager.all().map { it.identity }
+        if (ids.isEmpty()) return
+        _batchProbing.value = true
+        viewModelScope.launch {
+            var withModels = 0
+            for (id in ids) {
+                _modelProbe.value = _modelProbe.value + (id to "探测中…")
+                val msg = manager.probeAccountModels(id) { st ->
+                    _modelProbe.value = _modelProbe.value + (id to st)
+                }
+                _modelProbe.value = _modelProbe.value + (id to msg)
+                if (msg.startsWith("已找到")) withModels++
+            }
+            _batchProbing.value = false
+            notify("统一探测完成 · $withModels/${ids.size} 个账号有可用模型")
+        }
     }
 
     suspend fun verifyProxyKey(token: String, repo: String, key: String): String? =

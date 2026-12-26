@@ -83,6 +83,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun AccountsScreen(vm: MainViewModel) {
     val s by vm.snapshot.collectAsStateWithLifecycle()
+    val batchProbing by vm.batchProbing.collectAsStateWithLifecycle()
     val focusId by vm.focusAccount.collectAsStateWithLifecycle()
     val p = LocalIos.current
     var showAdd by rememberSaveable { mutableStateOf(false) }
@@ -118,6 +119,12 @@ fun AccountsScreen(vm: MainViewModel) {
                     style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.weight(1f),
                 )
                 if (!reorderMode) {
+                    Text(
+                        if (batchProbing) "探测中…" else "统一探测",
+                        style = IosText.caption(), color = if (batchProbing) p.gray else p.blue,
+                        modifier = Modifier.clickable(enabled = !batchProbing) { vm.probeAllAccountModels() }
+                            .padding(vertical = 6.dp, horizontal = 4.dp),
+                    )
                     Text(
                         if (allOpen) "收起全部" else "展开全部",
                         style = IosText.caption(), color = p.blue,

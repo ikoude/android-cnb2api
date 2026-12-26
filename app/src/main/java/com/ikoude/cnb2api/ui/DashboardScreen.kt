@@ -458,10 +458,7 @@ fun AccountCard(
                     AccountQuotaSummary("AI credits", "cr", a.ledger?.credit, a.trend)
                     AccountQuotaSummary("核时", "h", a.ledger?.coreHours)
                     HorizontalDivider(color = p.separator, thickness = 0.5.dp)
-                    AccountModelsRow(a, vm)
-                    IosButton("查看账号详情", style = IosButtonStyle.TINTED, modifier = Modifier.fillMaxWidth()) {
-                        detailOpen = true
-                    }
+                    AccountModelsRow(a, vm, onDetail = { detailOpen = true })
                 }
             }
             HorizontalDivider(color = p.separator, thickness = 0.5.dp)
@@ -515,7 +512,7 @@ private fun AccountDetailDialog(a: AccountSnapshot, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun AccountModelsRow(a: AccountSnapshot, vm: MainViewModel) {
+private fun AccountModelsRow(a: AccountSnapshot, vm: MainViewModel, onDetail: (() -> Unit)? = null) {
     val p = LocalIos.current
     val probeMap by vm.modelProbe.collectAsStateWithLifecycle()
     val status = probeMap[a.identity].orEmpty()
@@ -537,13 +534,26 @@ private fun AccountModelsRow(a: AccountSnapshot, vm: MainViewModel) {
         if (a.defaultModel.isNotBlank()) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("默认模型", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
-                Text(a.defaultModel, style = IosText.footnote(), color = p.label, maxLines = 1,
+                Text(modelBase(a.defaultModel), style = IosText.footnote(), color = p.label, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (modelRate(a.defaultModel).isNotBlank()) {
+                    Text(modelRate(a.defaultModel), style = IosText.caption(), color = p.tertiaryLabel)
+                }
+                if (onDetail != null) {
+                    Text("详情 ›", style = IosText.caption(), color = p.blue,
+                        modifier = Modifier.clickable { onDetail() }.padding(start = 8.dp, top = 4.dp, bottom = 4.dp))
+                }
             }
+        } else if (onDetail != null) {
+            Text("详情 ›", style = IosText.caption(), color = p.blue,
+                modifier = Modifier.clickable { onDetail() }.padding(start = 64.dp, top = 4.dp, bottom = 4.dp))
         }
     }
     if (dialog) AccountModelsDialog(a, vm) { dialog = false }
 }
+
+private fun modelBase(id: String): String = id.substringBefore(" · ").trim().ifBlank { id }
+private fun modelRate(id: String): String = if (" · " in id) id.substringAfter(" · ").trim() else ""
 
 @Composable
 private fun AccountModelsDialog(a: AccountSnapshot, vm: MainViewModel, onDismiss: () -> Unit) {
@@ -553,35 +563,35 @@ private fun AccountModelsDialog(a: AccountSnapshot, vm: MainViewModel, onDismiss
     val busy = status.startsWith("探测中")
     IosDialog(onDismiss = onDismiss, title = "模型设置", confirmText = "关闭", dismissText = "", onConfirm = onDismiss) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.fill).padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text("当前默认模型", style = IosText.caption(), color = p.secondaryLabel)
-                Text(a.defaultModel.ifBlank { "未设置" }, style = IosText.headline(), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    if (a.availableModels.isEmpty()) "还没有可用模型" else "可用模型 ${a.availableModels.size} 个",
-                    style = IosText.caption(), color = p.secondaryLabel,
-                )
-            }
-            IosButton(if (busy) "探测中…" else "探测模型", style = IosButtonStyle.TINTED,
-                enabled = !busy, modifier = Modifier.fillMaxWidth()) { vm.probeAccountModels(a.identity) }
-            if (status.isNotBlank()) Text(status, style = IosText.caption(), color = p.secondaryLabel)
+            Text(
+                if (a.defaultModel.isBlank()) "未设置默认模型" else "默认模型：${modelBase(a.defaultModel)}",
+                style = IosText.headline(), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                if (a.availableModels.isEmpty()) "还没有可用模型" else "可用模型 ${a.availableModels.size} 个 · 点击一行设为默认",
+                style = IosText.caption(), color = p.secondaryLabel,
+            )
             if (a.availableModels.isNotEmpty()) {
-                Text("点击一行设为默认模型", style = IosText.caption(), color = p.secondaryLabel)
                 Column(
-                    Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                    Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     a.availableModels.forEach { model ->
+                        val isDefault = model == a.defaultModel
                         IosRow(
-                            title = model,
-                            trailing = { if (model == a.defaultModel) IosBadge("默认", p.blue) },
+                            title = modelBase(model),
+                            subtitle = modelRate(model).ifBlank { null },
+                            leading = { Text(if (isDefault) "●" else "○", color = if (isDefault) p.blue else p.tertiaryLabel) },
+                            trailing = { if (isDefault) IosBadge("默认", p.blue) },
                             onClick = { vm.setAccountDefaultModel(a.identity, model) },
                         )
                     }
                 }
             }
+            IosButton(if (busy) "探测中…" else "探测模型", style = IosButtonStyle.TINTED,
+                enabled = !busy, modifier = Modifier.fillMaxWidth()) { vm.probeAccountModels(a.identity) }
+            Text("探测会逐个验证模型，可能消耗少量额度", style = IosText.caption(), color = p.tertiaryLabel)
+            if (status.isNotBlank()) Text(status, style = IosText.caption(), color = p.secondaryLabel)
         }
     }
 }
@@ -681,6 +691,14 @@ private fun AccountQuotaSummary(label: String, unit: String, b: Bucket?, trend: 
                         }
                     }
                 }
+            }
+        } else if (label == "AI credits") {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("用量趋势", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.weight(1f))
+                Text(
+                    if (!trend?.points.isNullOrEmpty()) "采样中 · 还差 1 个点" else "暂无数据 · 巡检后自动采样",
+                    style = IosText.caption(), color = p.tertiaryLabel,
+                )
             }
         }
     }
