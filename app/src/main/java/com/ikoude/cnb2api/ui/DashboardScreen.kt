@@ -363,6 +363,7 @@ fun AccountCard(
     val p = LocalIos.current
     val clipboard = LocalClipboardManager.current
     var detailOpen by remember { mutableStateOf(false) }
+    var modelDialogOpen by remember { mutableStateOf(false) }
     val percent = ((a.ledger?.credit?.usedPercent ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f)
     val ringColor = when (a.state) {
         WorkState.MISCONFIGURED -> p.red
@@ -444,6 +445,17 @@ fun AccountCard(
                             IosBadge("已用 ${(percent * 100).toInt()}%", ringColor)
                         }
                     }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (a.modelsCheckedAt <= 0L) {
+                            IosBadge("模型未探测", p.gray)
+                        } else {
+                            IosBadge("模型 ${a.availableModels.size} 个", if (a.availableModels.isEmpty()) p.gray else p.blue)
+                            if (a.defaultModel.isNotBlank()) IosBadge("默认 ${modelBase(a.defaultModel)}", p.blue)
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Text("详情 ›", style = IosText.caption(), color = p.blue,
+                            modifier = Modifier.clickable { detailOpen = true }.padding(vertical = 4.dp))
+                    }
                     val diagnosis = a.lastError?.takeIf { it.isNotBlank() }
                         ?: if (a.coolingUntil > System.currentTimeMillis()) "冷却中 · ${a.coolingReason}" else null
                     if (!diagnosis.isNullOrBlank()) {
@@ -457,8 +469,6 @@ fun AccountCard(
                     HorizontalDivider(color = p.separator, thickness = 0.5.dp)
                     AccountQuotaSummary("AI credits", "cr", a.ledger?.credit, a.trend)
                     AccountQuotaSummary("核时", "h", a.ledger?.coreHours)
-                    HorizontalDivider(color = p.separator, thickness = 0.5.dp)
-                    AccountModelsRow(a, vm, onDetail = { detailOpen = true })
                 }
             }
             HorizontalDivider(color = p.separator, thickness = 0.5.dp)
@@ -467,12 +477,14 @@ fun AccountCard(
                     IosButton("启动", style = IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) { vm.startAccount(a.identity) }
                 }
                 IosButton("刷新", style = IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) { vm.refreshAccount(a.identity) }
+                IosButton("模型管理", style = IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) { modelDialogOpen = true }
                 if (onDelete != null) {
                     IosButton("删除", style = IosButtonStyle.DESTRUCTIVE, modifier = Modifier.weight(1f)) { onDelete() }
                 }
             }
         }
         if (detailOpen) AccountDetailDialog(a) { detailOpen = false }
+        if (modelDialogOpen) AccountModelsDialog(a, vm) { modelDialogOpen = false }
     }
 }
 
@@ -511,47 +523,6 @@ private fun AccountDetailDialog(a: AccountSnapshot, onDismiss: () -> Unit) {
     }
 }
 
-@Composable
-private fun AccountModelsRow(a: AccountSnapshot, vm: MainViewModel, onDetail: (() -> Unit)? = null) {
-    val p = LocalIos.current
-    val probeMap by vm.modelProbe.collectAsStateWithLifecycle()
-    val status = probeMap[a.identity].orEmpty()
-    val busy = status.startsWith("探测中")
-    var dialog by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("模型", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
-            if (busy) {
-                Text("探测中…", style = IosText.footnote(), color = p.gray, modifier = Modifier.weight(1f))
-            } else if (a.modelsCheckedAt <= 0L) {
-                Text("未探测", style = IosText.footnote(), color = p.secondaryLabel, modifier = Modifier.weight(1f))
-            } else {
-                IosBadge("可用 ${a.availableModels.size} 个", if (a.availableModels.isEmpty()) p.gray else p.blue)
-                Spacer(Modifier.weight(1f))
-            }
-            IosButton("管理", style = IosButtonStyle.TINTED, modifier = Modifier.width(56.dp)) { dialog = true }
-        }
-        if (a.defaultModel.isNotBlank()) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("默认模型", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
-                Text(modelBase(a.defaultModel), style = IosText.footnote(), color = p.label, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (modelRate(a.defaultModel).isNotBlank()) {
-                    Text(modelRate(a.defaultModel), style = IosText.caption(), color = p.tertiaryLabel)
-                }
-                if (onDetail != null) {
-                    Text("详情 ›", style = IosText.caption(), color = p.blue,
-                        modifier = Modifier.clickable { onDetail() }.padding(start = 8.dp, top = 4.dp, bottom = 4.dp))
-                }
-            }
-        } else if (onDetail != null) {
-            Text("详情 ›", style = IosText.caption(), color = p.blue,
-                modifier = Modifier.clickable { onDetail() }.padding(start = 64.dp, top = 4.dp, bottom = 4.dp))
-        }
-    }
-    if (dialog) AccountModelsDialog(a, vm) { dialog = false }
-}
-
 private fun modelBase(id: String): String = id.substringBefore(" · ").trim().ifBlank { id }
 private fun modelRate(id: String): String = if (" · " in id) id.substringAfter(" · ").trim() else ""
 
@@ -561,14 +532,20 @@ private fun AccountModelsDialog(a: AccountSnapshot, vm: MainViewModel, onDismiss
     val probeMap by vm.modelProbe.collectAsStateWithLifecycle()
     val status = probeMap[a.identity].orEmpty()
     val busy = status.startsWith("探测中")
-    IosDialog(onDismiss = onDismiss, title = "模型设置", confirmText = "关闭", dismissText = "", onConfirm = onDismiss) {
+    var draft by remember(a.identity, a.defaultModel) { mutableStateOf(a.defaultModel) }
+    IosDialog(
+        onDismiss = onDismiss,
+        title = "模型设置",
+        confirmText = "保存",
+        dismissText = "取消",
+        onConfirm = {
+            if (draft != a.defaultModel) vm.setAccountDefaultModel(a.identity, draft)
+            onDismiss()
+        },
+    ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                if (a.defaultModel.isBlank()) "未设置默认模型" else "默认模型：${modelBase(a.defaultModel)}",
-                style = IosText.headline(), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                if (a.availableModels.isEmpty()) "还没有可用模型" else "可用模型 ${a.availableModels.size} 个 · 点击一行设为默认",
+                if (a.availableModels.isEmpty()) "还没有可用模型" else "可用模型 ${a.availableModels.size} 个 · 点一行选择默认",
                 style = IosText.caption(), color = p.secondaryLabel,
             )
             if (a.availableModels.isNotEmpty()) {
@@ -577,13 +554,12 @@ private fun AccountModelsDialog(a: AccountSnapshot, vm: MainViewModel, onDismiss
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     a.availableModels.forEach { model ->
-                        val isDefault = model == a.defaultModel
+                        val selected = model == draft
                         IosRow(
                             title = modelBase(model),
                             subtitle = modelRate(model).ifBlank { null },
-                            leading = { Text(if (isDefault) "●" else "○", color = if (isDefault) p.blue else p.tertiaryLabel) },
-                            trailing = { if (isDefault) IosBadge("默认", p.blue) },
-                            onClick = { vm.setAccountDefaultModel(a.identity, model) },
+                            leading = { Text(if (selected) "●" else "○", color = if (selected) p.blue else p.tertiaryLabel) },
+                            onClick = { draft = model },
                         )
                     }
                 }
