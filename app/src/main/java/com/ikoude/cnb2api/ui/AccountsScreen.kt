@@ -551,7 +551,7 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
                     2 -> {
                         Text("选择组织（来自令牌可访问的列表）", style = IosText.footnote(), color = p.secondaryLabel)
                         orgs.forEach { o ->
-                            val base = if (o.personal) "${o.name}（个人空间）" else o.name
+                            val base = o.name
                             val suffix = o.credit?.let { c ->
                                 if (c.exhausted) "已用尽" else "可用 ${num1(c.remain)}/${num1(c.total)} cr"
                             } ?: "额度未知"
