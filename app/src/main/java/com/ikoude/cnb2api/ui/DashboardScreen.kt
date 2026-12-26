@@ -405,7 +405,7 @@ fun AccountCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -457,18 +457,15 @@ fun AccountCard(
                     HorizontalDivider(color = p.separator, thickness = 0.5.dp)
                     AccountQuotaSummary("AI credits", "cr", a.ledger?.credit, a.trend)
                     AccountQuotaSummary("核时", "h", a.ledger?.coreHours)
-                    AccountModelsBlock(a, vm)
+                    AccountModelsRow(a, vm)
                     val uptime = formatUptime(a.runningSince)
                     val meta = buildList {
                         if (a.branch.isNotBlank()) add("分支 ${a.branch}")
                         if (uptime.isNotBlank()) add("运行 $uptime")
+                        if (a.lastCheckedAt > 0) add("最近检查 " + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
+                            .format(java.util.Date(a.lastCheckedAt)))
                     }.joinToString(" · ")
-                    if (meta.isNotBlank()) Text(meta, style = IosText.footnote(), color = p.secondaryLabel)
-                    if (a.lastCheckedAt > 0) {
-                        val checked = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
-                            .format(java.util.Date(a.lastCheckedAt))
-                        Text("最近检查 $checked", style = IosText.caption(), color = p.tertiaryLabel)
-                    }
+                    if (meta.isNotBlank()) Text(meta, style = IosText.caption(), color = p.secondaryLabel)
                     if (a.url.isNotBlank()) {
                         Row(
                             Modifier.fillMaxWidth(),
@@ -504,57 +501,70 @@ fun AccountCard(
 }
 
 @Composable
-private fun AccountModelsBlock(a: AccountSnapshot, vm: MainViewModel) {
+private fun AccountModelsRow(a: AccountSnapshot, vm: MainViewModel) {
     val p = LocalIos.current
     val probeMap by vm.modelProbe.collectAsStateWithLifecycle()
     val status = probeMap[a.identity].orEmpty()
     val busy = status.startsWith("探测中")
-    var picker by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("模型", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
-            Text(
-                when {
-                    a.modelsCheckedAt <= 0L -> "未探测"
-                    a.availableModels.isEmpty() -> "0 个可用"
-                    else -> "可用 ${a.availableModels.size} 个"
-                },
-                style = IosText.footnote(), color = if (a.availableModels.isEmpty()) p.secondaryLabel else p.label,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                if (busy) "探测中…" else "探测模型",
-                style = IosText.caption(), color = if (busy) p.gray else p.blue,
-                modifier = Modifier.clickable(enabled = !busy) { vm.probeAccountModels(a.identity) }
-                    .padding(vertical = 4.dp, horizontal = 4.dp),
-            )
+    var dialog by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().clickable { dialog = true }.padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("模型", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
+        val brief = when {
+            busy -> "探测中…"
+            a.modelsCheckedAt <= 0L -> "未探测"
+            a.availableModels.isEmpty() -> "0 个可用"
+            else -> "可用 ${a.availableModels.size} 个"
         }
-        if (a.availableModels.isNotEmpty()) {
-            Text(
-                "默认模型：${a.defaultModel.ifBlank { "未设置" }} · 点击选择",
-                style = IosText.caption(), color = p.blue,
-                modifier = Modifier.clickable { picker = true }.padding(vertical = 4.dp),
-            )
+        Text(brief, style = IosText.footnote(), color = if (a.availableModels.isEmpty()) p.secondaryLabel else p.label,
+            modifier = Modifier.weight(1f))
+        if (a.defaultModel.isNotBlank()) {
+            Text("默认 ${a.defaultModel}", style = IosText.caption(), color = p.secondaryLabel,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (status.isNotBlank()) {
-            Text(status, style = IosText.caption(), color = p.secondaryLabel)
-        }
+        Text("管理 ›", style = IosText.caption(), color = p.blue, modifier = Modifier.padding(start = 6.dp))
     }
-    if (picker) {
-        IosDialog(
-            onDismiss = { picker = false }, title = "选择默认模型",
-            confirmText = "关闭", dismissText = "", onConfirm = { picker = false },
-        ) {
-            Column(
-                Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                a.availableModels.forEach { model ->
-                    IosRow(
-                        title = model,
-                        subtitle = if (model == a.defaultModel) "当前默认" else null,
-                        onClick = { vm.setAccountDefaultModel(a.identity, model); picker = false },
-                    )
+    if (dialog) AccountModelsDialog(a, vm) { dialog = false }
+}
+
+@Composable
+private fun AccountModelsDialog(a: AccountSnapshot, vm: MainViewModel, onDismiss: () -> Unit) {
+    val p = LocalIos.current
+    val probeMap by vm.modelProbe.collectAsStateWithLifecycle()
+    val status = probeMap[a.identity].orEmpty()
+    val busy = status.startsWith("探测中")
+    IosDialog(onDismiss = onDismiss, title = "模型设置", confirmText = "关闭", dismissText = "", onConfirm = onDismiss) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (a.availableModels.isEmpty()) "还没有可用模型" else "可用 ${a.availableModels.size} 个",
+                    style = IosText.footnote(), color = p.label, modifier = Modifier.weight(1f),
+                )
+                Text(
+                    if (busy) "探测中…" else "探测模型",
+                    style = IosText.caption(), color = if (busy) p.gray else p.blue,
+                    modifier = Modifier.clickable(enabled = !busy) { vm.probeAccountModels(a.identity) }
+                        .padding(vertical = 4.dp, horizontal = 4.dp),
+                )
+            }
+            if (status.isNotBlank()) {
+                Text(status, style = IosText.caption(), color = p.secondaryLabel)
+            }
+            if (a.availableModels.isNotEmpty()) {
+                Text("点击模型设为默认", style = IosText.caption(), color = p.secondaryLabel)
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    a.availableModels.forEach { model ->
+                        IosRow(
+                            title = model,
+                            subtitle = if (model == a.defaultModel) "当前默认" else null,
+                            onClick = { vm.setAccountDefaultModel(a.identity, model) },
+                        )
+                    }
                 }
             }
         }
@@ -566,6 +576,7 @@ private fun AccountQuotaSummary(label: String, unit: String, b: Bucket?, trend: 
     if (b == null) return
     val p = LocalIos.current
     val progress = ((b.usedPercent ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f)
+    var trendOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
@@ -596,52 +607,63 @@ private fun AccountQuotaSummary(label: String, unit: String, b: Bucket?, trend: 
         )
         if (trend != null && trend.points.size >= 2) {
             val pts = trend.points
-            val minP = pts.minOf { it.p }
-            val maxP = pts.maxOf { it.p }
-            // 不要用极小的 min-max 差把微小波动放大成“UI 错误”；至少给 5 个百分点量程并居中。
-            val scale = maxOf(maxP - minP, 5.0)
-            val mid = (maxP + minP) / 2.0
-            val hi = mid + scale / 2.0
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                    .background(p.fill.copy(alpha = 0.6f)).padding(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (!trendOpen) {
+                Row(
+                    Modifier.fillMaxWidth().clickable { trendOpen = true }.padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text("用量趋势", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.weight(1f))
-                    Text("已用 ${num1(pts.first().p)}% → ${num1(pts.last().p)}%",
+                    Text("已用 ${num1(pts.first().p)}% → ${num1(pts.last().p)}% · 展开",
                         style = IosText.caption(), color = p.trend)
                 }
-                Canvas(Modifier.fillMaxWidth().height(30.dp)) {
-                    fun pointAt(i: Int): Offset {
-                        val pt = pts[i]
-                        return Offset(
-                            size.width * i / (pts.size - 1).toFloat(),
-                            (size.height * ((hi - pt.p) / scale).toFloat()).coerceIn(0f, size.height),
-                        )
+            } else {
+                val minP = pts.minOf { it.p }
+                val maxP = pts.maxOf { it.p }
+                // 不要用极小的 min-max 差把微小波动放大成“UI 错误”；至少给 5 个百分点量程并居中。
+                val scale = maxOf(maxP - minP, 5.0)
+                val mid = (maxP + minP) / 2.0
+                val hi = mid + scale / 2.0
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                        .background(p.fill.copy(alpha = 0.6f)).padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(Modifier.fillMaxWidth().clickable { trendOpen = false }, verticalAlignment = Alignment.CenterVertically) {
+                        Text("用量趋势", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.weight(1f))
+                        Text("已用 ${num1(pts.first().p)}% → ${num1(pts.last().p)}% · 收起",
+                            style = IosText.caption(), color = p.trend)
                     }
-                    drawLine(p.separator.copy(alpha = 0.7f), Offset(0f, size.height),
-                        Offset(size.width, size.height), strokeWidth = 0.5.dp.toPx())
-                    val line = Path()
-                    val area = Path()
-                    pts.forEachIndexed { i, _ ->
-                        val pt = pointAt(i)
-                        if (i == 0) { line.moveTo(pt.x, pt.y); area.moveTo(pt.x, size.height); area.lineTo(pt.x, pt.y) }
-                        else { line.lineTo(pt.x, pt.y); area.lineTo(pt.x, pt.y) }
+                    Canvas(Modifier.fillMaxWidth().height(30.dp)) {
+                        fun pointAt(i: Int): Offset {
+                            val pt = pts[i]
+                            return Offset(
+                                size.width * i / (pts.size - 1).toFloat(),
+                                (size.height * ((hi - pt.p) / scale).toFloat()).coerceIn(0f, size.height),
+                            )
+                        }
+                        drawLine(p.separator.copy(alpha = 0.7f), Offset(0f, size.height),
+                            Offset(size.width, size.height), strokeWidth = 0.5.dp.toPx())
+                        val line = Path()
+                        val area = Path()
+                        pts.forEachIndexed { i, _ ->
+                            val pt = pointAt(i)
+                            if (i == 0) { line.moveTo(pt.x, pt.y); area.moveTo(pt.x, size.height); area.lineTo(pt.x, pt.y) }
+                            else { line.lineTo(pt.x, pt.y); area.lineTo(pt.x, pt.y) }
+                        }
+                        area.lineTo(size.width, size.height); area.close()
+                        drawPath(area, p.trend.copy(alpha = 0.12f))
+                        drawPath(line, p.trend, style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                        if (pts.size <= 24) pts.indices.forEach { i ->
+                            drawCircle(p.trend, radius = 2.dp.toPx(), center = pointAt(i))
+                        }
                     }
-                    area.lineTo(size.width, size.height); area.close()
-                    drawPath(area, p.trend.copy(alpha = 0.12f))
-                    drawPath(line, p.trend, style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                    if (pts.size <= 24) pts.indices.forEach { i ->
-                        drawCircle(p.trend, radius = 2.dp.toPx(), center = pointAt(i))
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("近 ${pts.size} 个采样点", style = IosText.caption(), color = p.tertiaryLabel, modifier = Modifier.weight(1f))
-                    if (trend.perDay != null) {
-                        val eta = trend.etaDays?.let { "${num1(it)} 天" } ?: "—"
-                        Text("日均 ${num1(trend.perDay)} $unit · 预计可用 $eta",
-                            style = IosText.caption(), color = p.secondaryLabel, maxLines = 1)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("近 ${pts.size} 个采样点", style = IosText.caption(), color = p.tertiaryLabel, modifier = Modifier.weight(1f))
+                        if (trend.perDay != null) {
+                            val eta = trend.etaDays?.let { "${num1(it)} 天" } ?: "—"
+                            Text("日均 ${num1(trend.perDay)} $unit · 预计可用 $eta",
+                                style = IosText.caption(), color = p.secondaryLabel, maxLines = 1)
+                        }
                     }
                 }
             }
