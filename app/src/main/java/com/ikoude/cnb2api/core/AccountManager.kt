@@ -98,6 +98,11 @@ class AccountManager(private val store: SecureStore) {
     }
 
     @Synchronized
+    fun persistCreditSamples(identity: String) {
+        store.saveAccounts(monitors.map { it.account })
+    }
+
+    @Synchronized
     fun configure(accounts: List<AccountConfig>, next: AppSettings) {
         val storedSettings = store.saveSettings(next)
         settings = storedSettings
@@ -112,7 +117,7 @@ class AccountManager(private val store: SecureStore) {
                 old.updateAccountMeta(acc)
                 nextMonitors.add(old)
             } else {
-                nextMonitors.add(Monitor(acc, cnb, { settings }, ::log, ::persistRunStarted))
+                nextMonitors.add(Monitor(acc, cnb, { settings }, ::log, ::persistRunStarted, ::persistCreditSamples))
             }
         }
         // 整体替换 volatile 引用，读线程要么看到旧的完整列表，要么看到新的完整列表。

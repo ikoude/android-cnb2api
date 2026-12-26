@@ -453,8 +453,8 @@ fun AccountCard(
                             if (a.defaultModel.isNotBlank()) IosBadge("默认 ${modelBase(a.defaultModel)}", p.blue)
                         }
                         Spacer(Modifier.weight(1f))
-                        Text("详情 ›", style = IosText.caption(), color = p.blue,
-                            modifier = Modifier.clickable { detailOpen = true }.padding(vertical = 4.dp))
+                        Text("模型管理 ›", style = IosText.caption(), color = p.blue,
+                            modifier = Modifier.clickable { modelDialogOpen = true }.padding(vertical = 4.dp))
                     }
                     val diagnosis = a.lastError?.takeIf { it.isNotBlank() }
                         ?: if (a.coolingUntil > System.currentTimeMillis()) "冷却中 · ${a.coolingReason}" else null
@@ -467,8 +467,14 @@ fun AccountCard(
                         )
                     }
                     HorizontalDivider(color = p.separator, thickness = 0.5.dp)
-                    AccountQuotaSummary("AI credits", "cr", a.ledger?.credit, a.trend)
+                    AccountQuotaSummary("AI credits", "cr", a.ledger?.credit)
                     AccountQuotaSummary("核时", "h", a.ledger?.coreHours)
+                    AccountTrendBlock(a.trend)
+                    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(Modifier.weight(1f))
+                        Text("账号详情 ›", style = IosText.caption(), color = p.blue,
+                            modifier = Modifier.clickable { detailOpen = true }.padding(vertical = 4.dp))
+                    }
                 }
             }
             HorizontalDivider(color = p.separator, thickness = 0.5.dp)
@@ -477,7 +483,6 @@ fun AccountCard(
                     IosButton("启动", style = IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) { vm.startAccount(a.identity) }
                 }
                 IosButton("刷新", style = IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) { vm.refreshAccount(a.identity) }
-                IosButton("模型管理", style = IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) { modelDialogOpen = true }
                 if (onDelete != null) {
                     IosButton("删除", style = IosButtonStyle.DESTRUCTIVE, modifier = Modifier.weight(1f)) { onDelete() }
                 }
@@ -573,11 +578,10 @@ private fun AccountModelsDialog(a: AccountSnapshot, vm: MainViewModel, onDismiss
 }
 
 @Composable
-private fun AccountQuotaSummary(label: String, unit: String, b: Bucket?, trend: TrendInfo? = null) {
+private fun AccountQuotaSummary(label: String, unit: String, b: Bucket?) {
     if (b == null) return
     val p = LocalIos.current
     val progress = ((b.usedPercent ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f)
-    var trendOpen by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
@@ -606,75 +610,70 @@ private fun AccountQuotaSummary(label: String, unit: String, b: Bucket?, trend: 
             style = IosText.caption(), color = p.secondaryLabel, maxLines = 1,
             modifier = Modifier.align(Alignment.End),
         )
-        if (trend != null && trend.points.size >= 2) {
-            val pts = trend.points
-            if (!trendOpen) {
-                Row(
-                    Modifier.fillMaxWidth().clickable { trendOpen = true }.padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("用量趋势", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.weight(1f))
-                    Text("已用 ${num1(pts.first().p)}% → ${num1(pts.last().p)}% · 展开",
-                        style = IosText.caption(), color = p.trend)
-                }
-            } else {
-                val minP = pts.minOf { it.p }
-                val maxP = pts.maxOf { it.p }
-                // 不要用极小的 min-max 差把微小波动放大成“UI 错误”；至少给 5 个百分点量程并居中。
-                val scale = maxOf(maxP - minP, 5.0)
-                val mid = (maxP + minP) / 2.0
-                val hi = mid + scale / 2.0
-                Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                        .background(p.fill.copy(alpha = 0.6f)).padding(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Row(Modifier.fillMaxWidth().clickable { trendOpen = false }, verticalAlignment = Alignment.CenterVertically) {
-                        Text("用量趋势", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.weight(1f))
-                        Text("已用 ${num1(pts.first().p)}% → ${num1(pts.last().p)}% · 收起",
-                            style = IosText.caption(), color = p.trend)
-                    }
-                    Canvas(Modifier.fillMaxWidth().height(30.dp)) {
-                        fun pointAt(i: Int): Offset {
-                            val pt = pts[i]
-                            return Offset(
-                                size.width * i / (pts.size - 1).toFloat(),
-                                (size.height * ((hi - pt.p) / scale).toFloat()).coerceIn(0f, size.height),
-                            )
-                        }
-                        drawLine(p.separator.copy(alpha = 0.7f), Offset(0f, size.height),
-                            Offset(size.width, size.height), strokeWidth = 0.5.dp.toPx())
-                        val line = Path()
-                        val area = Path()
-                        pts.forEachIndexed { i, _ ->
-                            val pt = pointAt(i)
-                            if (i == 0) { line.moveTo(pt.x, pt.y); area.moveTo(pt.x, size.height); area.lineTo(pt.x, pt.y) }
-                            else { line.lineTo(pt.x, pt.y); area.lineTo(pt.x, pt.y) }
-                        }
-                        area.lineTo(size.width, size.height); area.close()
-                        drawPath(area, p.trend.copy(alpha = 0.12f))
-                        drawPath(line, p.trend, style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                        if (pts.size <= 24) pts.indices.forEach { i ->
-                            drawCircle(p.trend, radius = 2.dp.toPx(), center = pointAt(i))
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("近 ${pts.size} 个采样点", style = IosText.caption(), color = p.tertiaryLabel, modifier = Modifier.weight(1f))
-                        if (trend.perDay != null) {
-                            val eta = trend.etaDays?.let { "${num1(it)} 天" } ?: "—"
-                            Text("日均 ${num1(trend.perDay)} $unit · 预计可用 $eta",
-                                style = IosText.caption(), color = p.secondaryLabel, maxLines = 1)
-                        }
-                    }
-                }
-            }
-        } else if (label == "AI credits") {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("用量趋势", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.weight(1f))
-                Text(
-                    if (!trend?.points.isNullOrEmpty()) "采样中 · 还差 1 个点" else "暂无数据 · 巡检后自动采样",
-                    style = IosText.caption(), color = p.tertiaryLabel,
+    }
+}
+
+@Composable
+private fun AccountTrendBlock(trend: TrendInfo?) {
+    val p = LocalIos.current
+    val unit = "cr"
+    if (trend == null || trend.points.size < 2) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("用量趋势", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.weight(1f))
+            Text(
+                if (!trend?.points.isNullOrEmpty()) "采样中 · 还差 1 个点" else "暂无数据 · 巡检后自动采样",
+                style = IosText.caption(), color = p.tertiaryLabel,
+            )
+        }
+        return
+    }
+    val pts = trend.points
+    val minP = pts.minOf { it.p }
+    val maxP = pts.maxOf { it.p }
+    // 不要用极小的 min-max 差把微小波动放大成“UI 错误”；至少给 5 个百分点量程并居中。
+    val scale = maxOf(maxP - minP, 5.0)
+    val mid = (maxP + minP) / 2.0
+    val hi = mid + scale / 2.0
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+            .background(p.fill.copy(alpha = 0.6f)).padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("用量趋势", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.weight(1f))
+            Text("已用 ${num1(pts.first().p)}% → ${num1(pts.last().p)}%",
+                style = IosText.caption(), color = p.trend)
+        }
+        Canvas(Modifier.fillMaxWidth().height(30.dp)) {
+            fun pointAt(i: Int): Offset {
+                val pt = pts[i]
+                return Offset(
+                    size.width * i / (pts.size - 1).toFloat(),
+                    (size.height * ((hi - pt.p) / scale).toFloat()).coerceIn(0f, size.height),
                 )
+            }
+            drawLine(p.separator.copy(alpha = 0.7f), Offset(0f, size.height),
+                Offset(size.width, size.height), strokeWidth = 0.5.dp.toPx())
+            val line = Path()
+            val area = Path()
+            pts.forEachIndexed { i, _ ->
+                val pt = pointAt(i)
+                if (i == 0) { line.moveTo(pt.x, pt.y); area.moveTo(pt.x, size.height); area.lineTo(pt.x, pt.y) }
+                else { line.lineTo(pt.x, pt.y); area.lineTo(pt.x, pt.y) }
+            }
+            area.lineTo(size.width, size.height); area.close()
+            drawPath(area, p.trend.copy(alpha = 0.12f))
+            drawPath(line, p.trend, style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+            if (pts.size <= 24) pts.indices.forEach { i ->
+                drawCircle(p.trend, radius = 2.dp.toPx(), center = pointAt(i))
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("近 ${pts.size} 个采样点", style = IosText.caption(), color = p.tertiaryLabel, modifier = Modifier.weight(1f))
+            if (trend.perDay != null) {
+                val eta = trend.etaDays?.let { "${num1(it)} 天" } ?: "—"
+                Text("日均 ${num1(trend.perDay)} $unit · 预计可用 $eta",
+                    style = IosText.caption(), color = p.secondaryLabel, maxLines = 1)
             }
         }
     }

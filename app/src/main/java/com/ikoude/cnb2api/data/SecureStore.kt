@@ -46,6 +46,7 @@ class SecureStore(context: Context) {
                     } ?: emptyList(),
                     defaultModel = o.optString("defaultModel", "").trim(),
                     modelsCheckedAt = o.optLong("modelsCheckedAt", 0L),
+                    creditSamples = o.optString("creditSamples", ""),
                 )
             }
         } catch (e: Exception) {
@@ -66,7 +67,8 @@ class SecureStore(context: Context) {
                     .put("runStartedAt", it.runStartedAt)
                     .put("availableModels", JSONArray(it.availableModels))
                     .put("defaultModel", it.defaultModel)
-                    .put("modelsCheckedAt", it.modelsCheckedAt),
+                    .put("modelsCheckedAt", it.modelsCheckedAt)
+                    .put("creditSamples", it.creditSamples),
             )
         }
         prefs.edit().putString("accounts", arr.toString()).apply()

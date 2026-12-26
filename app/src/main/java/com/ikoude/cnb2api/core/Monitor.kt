@@ -26,6 +26,7 @@ class Monitor(
     private val settings: () -> AppSettings,
     private val log: (String) -> Unit,
     private val onRunStarted: (String, Long) -> Unit = { _, _ -> },
+    private val onCreditSamples: (String) -> Unit = {},
 ) {
     val identity: String = "${fingerprint(account.token)}@${account.normalizedRepo}"
     val label: String get() = if (username.isNotBlank()) "$username | ${account.normalizedRepo}" else account.normalizedRepo.ifBlank { "未配置" }
@@ -55,6 +56,30 @@ class Monitor(
     // 额度采样（用量趋势）：内存环形缓冲，进程重启清空。
     private data class CreditSample(val at: Long, val total: Double, val remain: Double)
     private val creditHistory = mutableListOf<CreditSample>()
+
+    init { loadCreditSamples(account.creditSamples) }
+
+    private fun loadCreditSamples(raw: String) {
+        if (raw.isBlank()) return
+        try {
+            val arr = org.json.JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val at = o.optLong("at", 0L); val total = o.optDouble("total", 0.0); val remain = o.optDouble("remain", 0.0)
+                if (at > 0 && total.isFinite() && remain.isFinite()) creditHistory.add(CreditSample(at, total, remain))
+            }
+        } catch (_: Exception) { }
+    }
+
+    private fun encodeCreditSamples(): String {
+        val arr = org.json.JSONArray()
+        synchronized(creditHistory) {
+            creditHistory.forEach { s ->
+                arr.put(org.json.JSONObject().put("at", s.at).put("total", s.total).put("remain", s.remain))
+            }
+        }
+        return arr.toString()
+    }
     private val syncMutex = Mutex()
     private val quotaMutex = Mutex()
     private val startMutex = Mutex()
@@ -301,11 +326,15 @@ class Monitor(
                 // 保留原采样时间，只刷新数值。若把 at 改成 now，最小间隔会被不断重置，
                 // 趋势将永远只有一个点。
                 creditHistory[creditHistory.size - 1] = CreditSample(last.at, total, remain)
+                account = account.copy(creditSamples = encodeCreditSamples())
+                onCreditSamples(identity)
                 return
             }
             creditHistory.add(CreditSample(now, total, remain))
             while (creditHistory.size > 288) creditHistory.removeAt(0)
+            account = account.copy(creditSamples = encodeCreditSamples())
         }
+        onCreditSamples(identity)
     }
 
     /** 生成轻量趋势：最多 48 点，跨度 >=30 分钟才估算日均与可用天数。 */

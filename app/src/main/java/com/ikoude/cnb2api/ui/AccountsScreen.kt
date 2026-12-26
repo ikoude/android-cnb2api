@@ -120,7 +120,7 @@ fun AccountsScreen(vm: MainViewModel) {
                 )
                 if (!reorderMode) {
                     Text(
-                        if (batchProbing) "探测中…" else "批量探测",
+                        if (batchProbing) "探测中…" else "全量探测",
                         style = IosText.caption(), color = if (batchProbing) p.gray else p.blue,
                         modifier = Modifier.clickable(enabled = !batchProbing) { vm.probeAllAccountModels() }
                             .padding(vertical = 6.dp, horizontal = 4.dp),

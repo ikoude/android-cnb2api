@@ -247,7 +247,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }.awaitAll()
             _batchProbing.value = false
             val withModels = messages.count { it.startsWith("已找到") }
-            notify("批量探测完成 · $withModels/${ids.size} 个账号有可用模型")
+            notify("全量探测完成 · $withModels/${ids.size} 个账号有可用模型")
         }
     }
 
