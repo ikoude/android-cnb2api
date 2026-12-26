@@ -138,6 +138,7 @@ class AccountManager(private val store: SecureStore) {
     fun accounts(): List<AccountConfig> = monitors.map { it.account }
 
     /** 保存某账号的模型探测结果；旧默认模型不在新列表时清空，避免留下不可用默认值。 */
+    @Synchronized
     fun updateAccountModels(identity: String, models: List<String>): Boolean {
         val m = monitors.firstOrNull { it.identity == identity } ?: return false
         val clean = models.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(200)
@@ -153,6 +154,7 @@ class AccountManager(private val store: SecureStore) {
     }
 
     /** 设置某账号的默认模型（必须在该账号已探测的模型列表里；空串=清除）。 */
+    @Synchronized
     fun setAccountDefaultModel(identity: String, model: String): Boolean {
         val m = monitors.firstOrNull { it.identity == identity } ?: return false
         val chosen = model.trim()

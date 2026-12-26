@@ -15,6 +15,8 @@ import com.ikoude.cnb2api.net.WebDav
 import com.ikoude.cnb2api.server.GatewayService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -233,17 +235,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (ids.isEmpty()) return
         _batchProbing.value = true
         viewModelScope.launch {
-            var withModels = 0
-            for (id in ids) {
-                _modelProbe.value = _modelProbe.value + (id to "探测中…")
-                val msg = manager.probeAccountModels(id) { st ->
-                    _modelProbe.value = _modelProbe.value + (id to st)
+            val messages = ids.map { id ->
+                async {
+                    _modelProbe.value = _modelProbe.value + (id to "探测中…")
+                    val msg = manager.probeAccountModels(id) { st ->
+                        _modelProbe.value = _modelProbe.value + (id to st)
+                    }
+                    _modelProbe.value = _modelProbe.value + (id to msg)
+                    msg
                 }
-                _modelProbe.value = _modelProbe.value + (id to msg)
-                if (msg.startsWith("已找到")) withModels++
-            }
+            }.awaitAll()
             _batchProbing.value = false
-            notify("统一探测完成 · $withModels/${ids.size} 个账号有可用模型")
+            val withModels = messages.count { it.startsWith("已找到") }
+            notify("批量探测完成 · $withModels/${ids.size} 个账号有可用模型")
         }
     }
 
