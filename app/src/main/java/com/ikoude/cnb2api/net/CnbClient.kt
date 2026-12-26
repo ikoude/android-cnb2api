@@ -582,9 +582,10 @@ class CnbClient(private val apiBase: String = "https://api.cnb.cool") {
         for (row in rows) {
             val repo = repoOfRecord(row.optString("slug", ""), row.optString("repo_url", ""))
             if (repo.isBlank() || orgOf(repo) != wanted) continue
-            // 只保留当前 /user/repos 里仍存在的仓库，剔除已删除/改名的历史工作区记录。
-            if (knownSet.isNotEmpty() && repo !in knownSet) continue
             val running = row.optString("status", "") == "running"
+            // 历史工作区（已不在 /user/repos）只在「现在确实 running」时保留；
+            // 否则会把唯一能说明「运行中」的仓库误删。
+            if (knownSet.isNotEmpty() && repo !in knownSet && !running) continue
             val branch = row.optString("branch", "").trim()
             val at = tsOf(row)
             val cur = byRepo[repo]
