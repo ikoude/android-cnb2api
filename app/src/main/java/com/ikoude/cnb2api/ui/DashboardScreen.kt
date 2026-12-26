@@ -400,9 +400,7 @@ fun AccountCard(
             }
         } else {
             Row(
-                Modifier.fillMaxWidth()
-                    .then(if (collapsible && onToggle != null) Modifier.clickable { onToggle() } else Modifier)
-                    .padding(14.dp),
+                Modifier.fillMaxWidth().padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -425,6 +423,7 @@ fun AccountCard(
                         }
                         if (collapsible) {
                             Row(
+                                Modifier.clickable { onToggle?.invoke() }.padding(horizontal = 4.dp, vertical = 4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -494,10 +493,11 @@ private fun AccountDetailDialog(a: AccountSnapshot, onDismiss: () -> Unit) {
     IosDialog(onDismiss = onDismiss, title = "账号详情", confirmText = "关闭", dismissText = "", onConfirm = onDismiss) {
         Column(
             Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
+            IosRow(title = "状态", value = a.state.badge + if (a.active) " · 当前" else "")
             if (a.url.isNotBlank()) {
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
+                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("网关地址", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
                     Text(a.url, style = IosText.mono(), color = p.label, maxLines = 1,
@@ -513,8 +513,7 @@ private fun AccountDetailDialog(a: AccountSnapshot, onDismiss: () -> Unit) {
             val uptime = formatUptime(a.runningSince)
             if (uptime.isNotBlank()) IosRow(title = "运行时长", value = uptime)
             IosRow(title = "最近检查", value = checked)
-            if (a.workspaceId.isNotBlank()) IosRow(title = "工作区 ID", value = a.workspaceId)
-            if (a.host.isNotBlank() && a.url.isNotBlank()) IosRow(title = "主机", value = a.host)
+            if (a.workspaceId.isNotBlank()) IosRow(title = "工作区 ID", value = a.workspaceId, showDivider = false)
             if (a.notice.isNotBlank()) Text(a.notice, style = IosText.footnote(), color = p.secondaryLabel)
         }
     }
@@ -553,24 +552,23 @@ private fun AccountModelsDialog(a: AccountSnapshot, vm: MainViewModel, onDismiss
     val status = probeMap[a.identity].orEmpty()
     val busy = status.startsWith("探测中")
     IosDialog(onDismiss = onDismiss, title = "模型设置", confirmText = "关闭", dismissText = "", onConfirm = onDismiss) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.fill).padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text("当前默认模型", style = IosText.caption(), color = p.secondaryLabel)
+                Text(a.defaultModel.ifBlank { "未设置" }, style = IosText.headline(), color = p.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    if (a.availableModels.isEmpty()) "还没有可用模型" else "可用 ${a.availableModels.size} 个",
-                    style = IosText.footnote(), color = p.label, modifier = Modifier.weight(1f),
-                )
-                Text(
-                    if (busy) "探测中…" else "探测模型",
-                    style = IosText.caption(), color = if (busy) p.gray else p.blue,
-                    modifier = Modifier.clickable(enabled = !busy) { vm.probeAccountModels(a.identity) }
-                        .padding(vertical = 4.dp, horizontal = 4.dp),
+                    if (a.availableModels.isEmpty()) "还没有可用模型" else "可用模型 ${a.availableModels.size} 个",
+                    style = IosText.caption(), color = p.secondaryLabel,
                 )
             }
-            if (status.isNotBlank()) {
-                Text(status, style = IosText.caption(), color = p.secondaryLabel)
-            }
+            IosButton(if (busy) "探测中…" else "探测模型", style = IosButtonStyle.TINTED,
+                enabled = !busy, modifier = Modifier.fillMaxWidth()) { vm.probeAccountModels(a.identity) }
+            if (status.isNotBlank()) Text(status, style = IosText.caption(), color = p.secondaryLabel)
             if (a.availableModels.isNotEmpty()) {
-                Text("点击模型设为默认", style = IosText.caption(), color = p.secondaryLabel)
+                Text("点击一行设为默认模型", style = IosText.caption(), color = p.secondaryLabel)
                 Column(
                     Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -578,7 +576,7 @@ private fun AccountModelsDialog(a: AccountSnapshot, vm: MainViewModel, onDismiss
                     a.availableModels.forEach { model ->
                         IosRow(
                             title = model,
-                            subtitle = if (model == a.defaultModel) "当前默认" else null,
+                            trailing = { if (model == a.defaultModel) IosBadge("默认", p.blue) },
                             onClick = { vm.setAccountDefaultModel(a.identity, model) },
                         )
                     }

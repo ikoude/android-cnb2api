@@ -182,7 +182,7 @@ class Monitor(
 
     /** 只认明确的“启动时间”字段；create_time 是工作区创建时间，不能当运行时长。 */
     private fun parseStartTime(row: org.json.JSONObject): Long {
-        for (key in listOf("start_time", "startTime", "started_at", "startedAt", "last_start_time", "lastStartedAt")) {
+        for (key in listOf("start_time", "startTime", "started_at", "startedAt", "last_start_time", "lastStartedAt", "create_time", "createTime")) {
             val raw = row.opt(key) ?: continue
             val v = when (raw) {
                 is Number -> raw.toLong()

@@ -151,7 +151,7 @@ fun formatUptime(since: Long, now: Long = System.currentTimeMillis()): String {
     val days = hours / 24
     return when {
         days > 0 -> "${days}d${hours % 24}h"
-        hours > 0 -> "${hours}h"
+        hours > 0 -> "${hours}h" + if (minutes % 60 > 0) "${minutes % 60}m" else ""
         else -> "${minutes}m"
     }
 }
