@@ -466,12 +466,20 @@ fun AccountCard(
                             maxLines = 2,
                         )
                     }
+                    AccountTrendBlock(a.trend)
                     HorizontalDivider(color = p.separator, thickness = 0.5.dp)
                     AccountQuotaSummary("AI credits", "cr", a.ledger?.credit)
                     AccountQuotaSummary("核时", "h", a.ledger?.coreHours)
-                    AccountTrendBlock(a.trend)
                     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Spacer(Modifier.weight(1f))
+                        val foot = buildList {
+                            if (a.branch.isNotBlank()) add("分支 ${a.branch}")
+                            val up = formatUptime(a.runningSince)
+                            if (up.isNotBlank()) add("运行 $up")
+                            if (a.lastCheckedAt > 0) add("最近检查 " + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
+                                .format(java.util.Date(a.lastCheckedAt)))
+                        }.joinToString(" · ")
+                        Text(foot, style = IosText.caption(), color = p.tertiaryLabel, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         Text("账号详情 ›", style = IosText.caption(), color = p.blue,
                             modifier = Modifier.clickable { detailOpen = true }.padding(vertical = 4.dp))
                     }
