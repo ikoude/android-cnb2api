@@ -362,6 +362,7 @@ fun AccountCard(
 ) {
     val p = LocalIos.current
     val clipboard = LocalClipboardManager.current
+    var detailOpen by remember { mutableStateOf(false) }
     val percent = ((a.ledger?.credit?.usedPercent ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f)
     val ringColor = when (a.state) {
         WorkState.MISCONFIGURED -> p.red
@@ -458,31 +459,14 @@ fun AccountCard(
                     AccountQuotaSummary("AI credits", "cr", a.ledger?.credit, a.trend)
                     AccountQuotaSummary("核时", "h", a.ledger?.coreHours)
                     AccountModelsRow(a, vm)
-                    val uptime = formatUptime(a.runningSince)
-                    val meta = buildList {
-                        if (a.branch.isNotBlank()) add("分支 ${a.branch}")
-                        if (uptime.isNotBlank()) add("运行 $uptime")
-                        if (a.lastCheckedAt > 0) add("最近检查 " + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
-                            .format(java.util.Date(a.lastCheckedAt)))
-                    }.joinToString(" · ")
-                    if (meta.isNotBlank()) Text(meta, style = IosText.caption(), color = p.secondaryLabel)
-                    if (a.url.isNotBlank()) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                a.url, style = IosText.mono(), color = p.label,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            IosButton("复制", style = IosButtonStyle.TINTED, modifier = Modifier.width(54.dp)) {
-                                clipboard.setText(AnnotatedString(a.url))
-                            }
-                        }
-                    } else if (a.host.isNotBlank()) {
-                        Text("主机 ${a.host}", style = IosText.footnote(), color = p.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(
+                        Modifier.fillMaxWidth().clickable { detailOpen = true }.padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("详情", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
+                        Text("网关地址 · 分支 · 运行 · 最近检查", style = IosText.caption(), color = p.secondaryLabel,
+                            modifier = Modifier.weight(1f))
+                        IosChevron(false)
                     }
                 }
             }
@@ -496,6 +480,42 @@ fun AccountCard(
                     IosButton("删除", style = IosButtonStyle.DESTRUCTIVE, modifier = Modifier.weight(1f)) { onDelete() }
                 }
             }
+        }
+        if (detailOpen) AccountDetailDialog(a) { detailOpen = false }
+    }
+}
+
+@Composable
+private fun AccountDetailDialog(a: AccountSnapshot, onDismiss: () -> Unit) {
+    val p = LocalIos.current
+    val clipboard = LocalClipboardManager.current
+    val checked = if (a.lastCheckedAt > 0)
+        java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date(a.lastCheckedAt)) else "—"
+    IosDialog(onDismiss = onDismiss, title = "账号详情", confirmText = "关闭", dismissText = "", onConfirm = onDismiss) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (a.url.isNotBlank()) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("网关地址", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
+                    Text(a.url, style = IosText.mono(), color = p.label, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    IosButton("复制", style = IosButtonStyle.TINTED, modifier = Modifier.width(54.dp)) {
+                        clipboard.setText(AnnotatedString(a.url))
+                    }
+                }
+            } else if (a.host.isNotBlank()) {
+                IosRow(title = "主机", value = a.host)
+            }
+            if (a.branch.isNotBlank()) IosRow(title = "分支", value = a.branch)
+            val uptime = formatUptime(a.runningSince)
+            if (uptime.isNotBlank()) IosRow(title = "运行时长", value = uptime)
+            IosRow(title = "最近检查", value = checked)
+            if (a.workspaceId.isNotBlank()) IosRow(title = "工作区 ID", value = a.workspaceId)
+            if (a.host.isNotBlank() && a.url.isNotBlank()) IosRow(title = "主机", value = a.host)
+            if (a.notice.isNotBlank()) Text(a.notice, style = IosText.footnote(), color = p.secondaryLabel)
         }
     }
 }
@@ -518,12 +538,9 @@ private fun AccountModelsRow(a: AccountSnapshot, vm: MainViewModel) {
             a.availableModels.isEmpty() -> "0 个可用"
             else -> "可用 ${a.availableModels.size} 个"
         }
-        Text(brief, style = IosText.footnote(), color = if (a.availableModels.isEmpty()) p.secondaryLabel else p.label,
-            modifier = Modifier.weight(1f))
-        if (a.defaultModel.isNotBlank()) {
-            Text("默认 ${a.defaultModel}", style = IosText.caption(), color = p.secondaryLabel,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+        val summary = brief + if (a.defaultModel.isNotBlank()) " · 默认 ${a.defaultModel}" else ""
+        Text(summary, style = IosText.footnote(), color = if (a.availableModels.isEmpty()) p.secondaryLabel else p.label,
+            modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text("管理 ›", style = IosText.caption(), color = p.blue, modifier = Modifier.padding(start = 6.dp))
     }
     if (dialog) AccountModelsDialog(a, vm) { dialog = false }
