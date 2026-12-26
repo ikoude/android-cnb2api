@@ -6,6 +6,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -349,6 +351,7 @@ private fun StatusDot(color: Color) {
     Box(Modifier.size(10.dp).clip(CircleShape).background(color))
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AccountCard(
     a: AccountSnapshot,
@@ -363,7 +366,6 @@ fun AccountCard(
     val p = LocalIos.current
     val clipboard = LocalClipboardManager.current
     var detailOpen by remember { mutableStateOf(false) }
-    var modelDialogOpen by remember { mutableStateOf(false) }
     val percent = ((a.ledger?.credit?.usedPercent ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f)
     val ringColor = when (a.state) {
         WorkState.MISCONFIGURED -> p.red
@@ -433,7 +435,11 @@ fun AccountCard(
                             }
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FlowRow(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         IosBadge(a.state.badge, ringColor)
                         if (a.active) IosBadge("当前", p.blue)
                         // 三个额度徽标互斥：无额 > 保底停用 > 额度告急，避免重复/冲突。
@@ -441,20 +447,12 @@ fun AccountCard(
                             if (a.belowFloor) IosBadge("保底停用", p.red)
                             else if (a.lowCredit) IosBadge("额度告急", p.orange)
                         }
-                        if (a.state != WorkState.NO_CREDIT) {
-                            IosBadge("已用 ${(percent * 100).toInt()}%", ringColor)
-                        }
-                    }
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (a.modelsCheckedAt <= 0L) {
                             IosBadge("模型未探测", p.gray)
                         } else {
                             IosBadge("模型 ${a.availableModels.size} 个", if (a.availableModels.isEmpty()) p.gray else p.blue)
                             if (a.defaultModel.isNotBlank()) IosBadge("默认 ${modelBase(a.defaultModel)}", p.blue)
                         }
-                        Spacer(Modifier.weight(1f))
-                        Text("模型管理 ›", style = IosText.caption(), color = p.blue,
-                            modifier = Modifier.clickable { modelDialogOpen = true }.padding(vertical = 4.dp))
                     }
                     val diagnosis = a.lastError?.takeIf { it.isNotBlank() }
                         ?: if (a.coolingUntil > System.currentTimeMillis()) "冷却中 · ${a.coolingReason}" else null
@@ -497,7 +495,6 @@ fun AccountCard(
             }
         }
         if (detailOpen) AccountDetailDialog(a) { detailOpen = false }
-        if (modelDialogOpen) AccountModelsDialog(a, vm) { modelDialogOpen = false }
     }
 }
 
