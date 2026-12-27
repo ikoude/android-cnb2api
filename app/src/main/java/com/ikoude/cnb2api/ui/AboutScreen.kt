@@ -101,7 +101,7 @@ fun AboutScreen(@Suppress("UNUSED_PARAMETER") vm: MainViewModel) {
                 val info = UpdateChecker.fetchLatest()
                 if (UpdateChecker.isNewer(info.version, versionName)) {
                     updateInfo = info
-                    updateMessage = "发现新版本 v${info.version}"
+                    updateMessage = "发现新版本 v${info.version}（来源：${info.source}）"
                 } else {
                     updateInfo = null
                     updateMessage = "已是最新版本（v$versionName）"
@@ -124,8 +124,8 @@ fun AboutScreen(@Suppress("UNUSED_PARAMETER") vm: MainViewModel) {
             try {
                 val dir = File(context.filesDir, "updates").apply { mkdirs() }
                 val dest = File(dir, "update-${info.version}.apk")
-                UpdateChecker.download(url, dest) { p -> downloadProgress = p }
-                if (installApk(context, dest)) downloadMessage = "下载完成，已打开系统安装界面"
+                val source = UpdateChecker.download(url, dest) { p -> downloadProgress = p }
+                if (installApk(context, dest)) downloadMessage = "下载完成（来源：$source），已打开系统安装界面"
                 else downloadMessage = "请在系统设置中允许「安装未知应用」后，再点「下载并安装」"
             } catch (e: Exception) {
                 downloadMessage = "下载失败 · ${e.message ?: e.javaClass.simpleName}"
@@ -173,7 +173,7 @@ fun AboutScreen(@Suppress("UNUSED_PARAMETER") vm: MainViewModel) {
         IosSection(header = "版本更新") {
             IosRow(
                 title = "检查更新",
-                subtitle = updateMessage.ifBlank { "从 GitHub Releases 检测新版本" },
+                subtitle = updateMessage.ifBlank { "从 GitHub Releases 检测新版本（不可达时自动切换国内镜像）" },
                 onClick = { doCheck() },
                 trailing = { if (updateChecking) Text("检查中…", style = IosText.caption(), color = p.gray) else IosChevron(false) },
                 showDivider = updateInfo != null || downloadMessage.isNotBlank(),
