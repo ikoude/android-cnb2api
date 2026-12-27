@@ -54,7 +54,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 项目级在线设备数（中心服务返回；null=未配置或暂时未知）。 */
     private val _onlineDevices = MutableStateFlow<Int?>(null)
     private var presenceJob: Job? = null
-    private var presenceUrl = ""
+    private var presenceConfiguredUrl = ""
+    private var presenceActiveUrl = ""
 
     /** 主题即时预览：设置页选择外观/主题色时先套用，保存后再落盘。 */
     private val _themeOverride = MutableStateFlow<Pair<String, String>?>(null)
@@ -120,20 +121,40 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         scheduleAutoBackup(stored)
     }
 
-    /** 配置变化时重建在线心跳（匿名 ID 每 60 秒上报一次，服务端按 5 分钟窗口去重）。 */
+    /**
+     * 配置变化时重建在线心跳：本地地址为空/非法时读 GitHub 默认配置；语法正确但连续失败
+     * 也会回退到远程配置。配置拉取与心跳都自动切换国内可达源。
+     */
     private fun startOnlinePresence(url: String) {
-        val clean = url.trim().trimEnd('/')
-        if (clean == presenceUrl) return
-        presenceUrl = clean
+        val configured = url.trim().trimEnd('/')
+        if (configured == presenceConfiguredUrl && presenceJob?.isActive == true) return
+        presenceConfiguredUrl = configured
         presenceJob?.cancel()
-        presenceJob = null
+        presenceActiveUrl = ""
         _onlineDevices.value = null
-        if (clean.isBlank()) return
         presenceJob = viewModelScope.launch(Dispatchers.IO) {
             val id = cnbApp.store.onlineInstanceId()
+            var active = configured.takeIf { OnlinePresenceClient.isValidServiceUrl(it) }
+            var failures = 0
             while (isActive) {
-                val n = OnlinePresenceClient.beat(clean, id, "")
-                if (n != null) _onlineDevices.value = n
+                if (active == null) active = OnlinePresenceClient.fetchDefaultServiceUrl()
+                if (active == null) {
+                    _onlineDevices.value = null
+                    delay(60 * 1000L)
+                    continue
+                }
+                presenceActiveUrl = active
+                val n = OnlinePresenceClient.beat(active, id, "")
+                if (n != null) {
+                    _onlineDevices.value = n
+                    failures = 0
+                } else {
+                    failures++
+                    if (failures >= 2) {
+                        val def = OnlinePresenceClient.fetchDefaultServiceUrl()
+                        if (def != null && def != active) { active = def; presenceActiveUrl = def; failures = 0 }
+                    }
+                }
                 delay(60 * 1000L)
             }
         }

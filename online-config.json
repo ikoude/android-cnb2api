@@ -1,0 +1,5 @@
+{
+  "onlineCounterUrl": "",
+  "windowSec": 300,
+  "note": "Deploy docs/online-counter-worker.js, then put the Worker root URL in onlineCounterUrl. Empty disables online count."
+}

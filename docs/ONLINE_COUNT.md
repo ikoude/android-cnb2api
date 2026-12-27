@@ -9,6 +9,24 @@ App 在仪表盘顶部显示「在线」：统计最近 5 分钟内活跃过的*
 - 服务端按匿名 ID 去重，只保留最近 5 分钟心跳（KV TTL 300 秒）。
 - 服务地址留空时不发送任何请求；仪表盘「在线」显示 `—`。
 
+## 默认服务端地址（无需发版）
+
+仓库根目录 `online-config.json` 保存默认服务地址：
+
+```json
+{ "onlineCounterUrl": "https://xxx.workers.dev", "windowSec": 300 }
+```
+
+App 的取值优先级：
+
+1. 设置页「在线统计 → 服务地址」非空且合法：优先用本地地址；
+2. 本地为空/不合法：自动读取 `online-config.json`；
+3. 本地地址语法正确但心跳连续失败：也回退到 `online-config.json`；
+4. `raw.githubusercontent.com` 不可达：依次尝试 `gh-proxy.com`、`gh-proxy.org`、`v6.gh-proxy.org`、`cdn.jsdelivr.net`、`fastly.jsdelivr.net`；
+5. 所有配置源都读不到或 `onlineCounterUrl` 为空：关闭在线统计，仪表盘显示 `—`。
+
+部署好 Worker 后，只要更新 GitHub `main` 分支上的 `online-config.json` 即可改变默认地址，不需要更新 App 或重新发版。
+
 ## 部署计数服务
 
 1. 在 Cloudflare 创建 KV namespace（例如 `cnb2api_online`）。
