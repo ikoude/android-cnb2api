@@ -366,7 +366,6 @@ fun AccountCard(
     val p = LocalIos.current
     val clipboard = LocalClipboardManager.current
     var detailOpen by remember { mutableStateOf(false) }
-    var modelDialogOpen by remember { mutableStateOf(false) }
     var moreOpen by remember { mutableStateOf(false) }
     val percent = ((a.ledger?.credit?.usedPercent ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f)
     val ringColor = when (a.state) {
@@ -490,9 +489,7 @@ fun AccountCard(
             }
         }
         if (detailOpen) AccountDetailDialog(a) { detailOpen = false }
-        if (modelDialogOpen) AccountModelsDialog(a, vm) { modelDialogOpen = false }
         if (moreOpen) AccountActionsDialog(
-            onModels = { moreOpen = false; modelDialogOpen = true },
             onDetail = { moreOpen = false; detailOpen = true },
             onDelete = onDelete?.let { del -> { moreOpen = false; del() } },
             onDismiss = { moreOpen = false },
@@ -502,15 +499,12 @@ fun AccountCard(
 
 @Composable
 private fun AccountActionsDialog(
-    onModels: () -> Unit,
     onDetail: () -> Unit,
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
-    val p = LocalIos.current
     IosDialog(onDismiss = onDismiss, title = "账号操作", confirmText = "关闭", dismissText = "", onConfirm = onDismiss) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            IosRow(title = "模型管理", subtitle = "可用模型 · 默认模型 · 探测模型", onClick = onModels)
             IosRow(title = "账号详情", subtitle = "网关地址 · 分支 · 运行时长 · 工作区 ID", onClick = onDetail)
             if (onDelete != null) {
                 IosRow(title = "删除账号", onClick = onDelete)
@@ -651,12 +645,15 @@ private fun AccountModelProgress(a: AccountSnapshot, vm: MainViewModel) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("模型", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
+            if (a.defaultModel.isNotBlank()) {
+                Text("默认 ${modelBase(a.defaultModel)}", style = IosText.caption(), color = p.secondaryLabel,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            } else Spacer(Modifier.weight(1f))
             Text(
                 if (busy) "探测中…" else if (a.modelsCheckedAt <= 0L) "未探测" else "$usable/$total",
                 style = IosText.footnote(),
                 color = if (usable > 0) p.label else p.secondaryLabel,
                 textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                modifier = Modifier.weight(1f),
             )
         }
         Box(
@@ -667,11 +664,6 @@ private fun AccountModelProgress(a: AccountSnapshot, vm: MainViewModel) {
                 Modifier.fillMaxWidth(frac).fillMaxHeight().clip(RoundedCornerShape(2.dp))
                     .background(if (usable > 0) p.blue else p.gray),
             )
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("默认", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
-            if (a.defaultModel.isNotBlank()) IosBadge(modelBase(a.defaultModel), p.blue)
-            else Text("未设置", style = IosText.caption(), color = p.tertiaryLabel)
         }
     }
 }
@@ -714,8 +706,6 @@ private fun AccountTrendBlock(trend: TrendInfo?) {
                     (size.height * ((hi - pt.p) / scale).toFloat()).coerceIn(0f, size.height),
                 )
             }
-            drawLine(p.separator.copy(alpha = 0.7f), Offset(0f, size.height),
-                Offset(size.width, size.height), strokeWidth = 0.5.dp.toPx())
             val line = Path()
             pts.forEachIndexed { i, _ ->
                 val pt = pointAt(i)
