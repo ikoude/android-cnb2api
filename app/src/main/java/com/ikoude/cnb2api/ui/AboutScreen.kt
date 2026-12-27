@@ -1,10 +1,12 @@
 package com.ikoude.cnb2api.ui
 
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,7 +21,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.core.content.FileProvider
+import com.ikoude.cnb2api.net.UpdateChecker
+import com.ikoude.cnb2api.net.UpdateInfo
+import com.ikoude.cnb2api.ui.ios.IosButton
+import com.ikoude.cnb2api.ui.ios.IosButtonStyle
+import kotlinx.coroutines.launch
+import java.io.File
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,6 +84,57 @@ fun AboutScreen(@Suppress("UNUSED_PARAMETER") vm: MainViewModel) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     }
 
+    val scope = rememberCoroutineScope()
+    var updateChecking by remember { mutableStateOf(false) }
+    var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
+    var updateMessage by remember { mutableStateOf("") }
+    var downloading by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableStateOf(0) }
+    var downloadMessage by remember { mutableStateOf("") }
+
+    fun doCheck() {
+        if (updateChecking) return
+        updateChecking = true
+        updateMessage = "正在检查更新…"
+        scope.launch {
+            try {
+                val info = UpdateChecker.fetchLatest()
+                if (UpdateChecker.isNewer(info.version, versionName)) {
+                    updateInfo = info
+                    updateMessage = "发现新版本 v${info.version}"
+                } else {
+                    updateInfo = null
+                    updateMessage = "已是最新版本（v$versionName）"
+                }
+            } catch (e: Exception) {
+                updateMessage = "检查更新失败 · ${e.message ?: e.javaClass.simpleName}"
+            } finally { updateChecking = false }
+        }
+    }
+
+    fun doDownload() {
+        val info = updateInfo ?: return
+        if (downloading) return
+        val url = info.apkUrl
+        if (url.isNullOrBlank()) { open(info.htmlUrl); return }
+        downloading = true
+        downloadProgress = 0
+        downloadMessage = ""
+        scope.launch {
+            try {
+                val dir = File(context.filesDir, "updates").apply { mkdirs() }
+                val dest = File(dir, "update-${info.version}.apk")
+                UpdateChecker.download(url, dest) { p -> downloadProgress = p }
+                if (installApk(context, dest)) downloadMessage = "下载完成，已打开系统安装界面"
+                else downloadMessage = "请在系统设置中允许「安装未知应用」后，再点「下载并安装」"
+            } catch (e: Exception) {
+                downloadMessage = "下载失败 · ${e.message ?: e.javaClass.simpleName}"
+            } finally { downloading = false }
+        }
+    }
+
+    LaunchedEffect(Unit) { doCheck() }
+
     Column(
         Modifier.fillMaxSize().background(p.groupedBg).verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp).padding(bottom = 76.dp),
@@ -105,6 +170,36 @@ fun AboutScreen(@Suppress("UNUSED_PARAMETER") vm: MainViewModel) {
             IosRow(title = "最低系统", value = if (minSdk > 0) "Android 8.0（API $minSdk）" else "—", showDivider = false)
         }
 
+        IosSection(header = "版本更新") {
+            IosRow(
+                title = "检查更新",
+                subtitle = updateMessage.ifBlank { "从 GitHub Releases 检测新版本" },
+                onClick = { doCheck() },
+                trailing = { if (updateChecking) Text("检查中…", style = IosText.caption(), color = p.gray) else IosChevron(false) },
+                showDivider = updateInfo != null || downloadMessage.isNotBlank(),
+            )
+            if (updateInfo != null) {
+                val info = updateInfo!!
+                IosRow(
+                    title = "下载并安装 v${info.version}",
+                    subtitle = if (downloading) "下载中 $downloadProgress%…" else info.notes.ifBlank { info.title }.take(120),
+                    onClick = { doDownload() },
+                    trailing = { if (!downloading) IosChevron(false) },
+                    showDivider = true,
+                )
+                IosRow(
+                    title = "查看发布说明",
+                    onClick = { open(info.htmlUrl) },
+                    trailing = { IosChevron(false) },
+                    showDivider = downloadMessage.isNotBlank(),
+                )
+            }
+            if (downloadMessage.isNotBlank()) {
+                Text(downloadMessage, style = IosText.caption(), color = p.secondaryLabel,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp))
+            }
+        }
+
         IosSection(header = "链接") {
             IosRow(
                 title = "开源仓库", subtitle = REPO_URL,
@@ -134,4 +229,23 @@ fun AboutScreen(@Suppress("UNUSED_PARAMETER") vm: MainViewModel) {
             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
         )
     }
+}
+
+/** 用 FileProvider 调起系统安装界面；Android 8+ 需要「安装未知应用」权限。 */
+private fun installApk(context: Context, file: File): Boolean {
+    if (!context.packageManager.canRequestPackageInstalls()) {
+        runCatching {
+            context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        return false
+    }
+    return try {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val i = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(i)
+        true
+    } catch (e: Exception) { false }
 }
