@@ -95,6 +95,7 @@ fun AccountsScreen(vm: MainViewModel) {
     var reorderMode by remember { mutableStateOf(false) }
     var showModelManagement by rememberSaveable { mutableStateOf(false) }
     var modelManageId by rememberSaveable { mutableStateOf<String?>(null) }
+    var editAccountId by rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(focusId) {
         if (focusId != null) {
@@ -184,6 +185,7 @@ fun AccountsScreen(vm: MainViewModel) {
                     }
                     vm.saveAccounts(next)
                 },
+                onEdit = { editAccountId = a.identity },
                 collapsible = true,
                 expanded = isOpen,
                 onToggle = { expandedIds = if (isOpen) expandedIds - a.identity else expandedIds + a.identity },
@@ -212,6 +214,12 @@ fun AccountsScreen(vm: MainViewModel) {
     )
     val manageAcct = modelManageId?.let { id -> s.accounts.firstOrNull { it.identity == id } }
     if (manageAcct != null) AccountModelsDialog(manageAcct, vm) { modelManageId = null }
+    val editAcct = editAccountId?.let { id ->
+        vm.manager.accounts().firstOrNull {
+            "${com.ikoude.cnb2api.core.Monitor.fingerprint(it.token)}@${it.normalizedRepo}" == id
+        }
+    }
+    if (editAcct != null) EditAccountDialog(vm, editAcct) { editAccountId = null }
 }
 
 @Composable
@@ -233,6 +241,49 @@ private fun ModelManagementDialog(accounts: List<AccountSnapshot>, onPick: (Stri
                     onClick = { onPick(a.identity) },
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun EditAccountDialog(vm: MainViewModel, account: AccountConfig, onDismiss: () -> Unit) {
+    val p = LocalIos.current
+    var token by remember(account) { mutableStateOf(account.token) }
+    var repo by remember(account) { mutableStateOf(account.repo) }
+    var proxyKey by remember(account) { mutableStateOf(account.proxyKey) }
+    var branch by remember(account) { mutableStateOf(account.branch) }
+    var port by remember(account) { mutableStateOf(account.port.toString()) }
+    var message by remember(account) { mutableStateOf("") }
+    IosDialog(
+        onDismiss = onDismiss, title = "编辑账号", confirmText = "保存", dismissText = "取消",
+        onConfirm = {
+            if (token.isBlank()) message = "访问令牌不能为空"
+            else if (!repo.contains("/")) message = "仓库需要 组织/仓库"
+            else if (proxyKey.isBlank()) message = "PROXY_KEY 不能为空"
+            else {
+                val updated = account.copy(
+                    token = token.trim(), repo = repo.trim(), proxyKey = proxyKey.trim(),
+                    branch = branch.trim(), port = (port.trim().toIntOrNull() ?: 0).coerceAtLeast(0),
+                )
+                val oldId = "${com.ikoude.cnb2api.core.Monitor.fingerprint(account.token)}@${account.normalizedRepo}"
+                vm.saveAccounts(vm.manager.accounts().map { acc ->
+                    if ("${com.ikoude.cnb2api.core.Monitor.fingerprint(acc.token)}@${acc.normalizedRepo}" == oldId) updated else acc
+                })
+                onDismiss()
+            }
+        },
+    ) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text("修改后立即生效；模型探测结果和默认模型会保留。", style = IosText.caption(), color = p.secondaryLabel)
+            WizardField("访问令牌", token, { token = it; message = "" }, "令牌", secure = true)
+            WizardField("仓库", repo, { repo = it; message = "" }, "组织/仓库")
+            WizardField("PROXY_KEY", proxyKey, { proxyKey = it; message = "" }, "sk-...", secure = true)
+            WizardField("分支", branch, { branch = it }, "留空用全局（main）")
+            WizardField("端口", port, { port = it.filter { c -> c.isDigit() } }, "0 = 用全局端口", keyboardType = KeyboardType.Number)
+            if (message.isNotBlank()) Text(message, style = IosText.footnote(), color = p.red)
         }
     }
 }

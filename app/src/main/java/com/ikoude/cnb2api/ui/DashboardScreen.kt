@@ -357,6 +357,7 @@ fun AccountCard(
     a: AccountSnapshot,
     vm: MainViewModel,
     onDelete: (() -> Unit)? = null,
+    onEdit: (() -> Unit)? = null,
     collapsible: Boolean = false,
     expanded: Boolean = true,
     onToggle: (() -> Unit)? = null,
@@ -465,17 +466,19 @@ fun AccountCard(
                     AccountTrendBlock(a.trend)
                     HorizontalDivider(color = p.separator, thickness = 0.5.dp)
                     AccountModelProgress(a, vm)
-                    HorizontalDivider(color = p.separator, thickness = 0.5.dp)
-                    Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val foot = buildList {
-                            if (a.branch.isNotBlank()) add("分支 ${a.branch}")
-                            val up = formatUptime(a.runningSince)
-                            if (up.isNotBlank()) add("运行 $up")
-                            if (a.lastCheckedAt > 0) add("最近检查 " + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
-                                .format(java.util.Date(a.lastCheckedAt)))
-                        }.joinToString(" · ")
-                        Text(foot, style = IosText.caption(), color = p.tertiaryLabel, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    val foot = buildList {
+                        if (a.branch.isNotBlank()) add("分支 ${a.branch}")
+                        val up = formatUptime(a.runningSince)
+                        if (up.isNotBlank()) add("运行 $up")
+                        if (a.lastCheckedAt > 0) add("最近检查 " + java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US)
+                            .format(java.util.Date(a.lastCheckedAt)))
+                    }
+                    FlowRow(
+                        Modifier.fillMaxWidth().padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        foot.forEach { IosBadge(it, p.secondaryLabel) }
                     }
                 }
             }
@@ -490,6 +493,7 @@ fun AccountCard(
         }
         if (detailOpen) AccountDetailDialog(a) { detailOpen = false }
         if (moreOpen) AccountActionsDialog(
+            onEdit = onEdit?.let { e -> { moreOpen = false; e() } },
             onDetail = { moreOpen = false; detailOpen = true },
             onDelete = onDelete?.let { del -> { moreOpen = false; del() } },
             onDismiss = { moreOpen = false },
@@ -499,12 +503,14 @@ fun AccountCard(
 
 @Composable
 private fun AccountActionsDialog(
+    onEdit: (() -> Unit)?,
     onDetail: () -> Unit,
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     IosDialog(onDismiss = onDismiss, title = "账号操作", confirmText = "关闭", dismissText = "", onConfirm = onDismiss) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (onEdit != null) IosRow(title = "编辑账号", subtitle = "访问令牌 · 仓库 · 分支 · PROXY_KEY", onClick = onEdit)
             IosRow(title = "账号详情", subtitle = "网关地址 · 分支 · 运行时长 · 工作区 ID", onClick = onDetail)
             if (onDelete != null) {
                 IosRow(title = "删除账号", onClick = onDelete)
@@ -644,11 +650,11 @@ private fun AccountModelProgress(a: AccountSnapshot, vm: MainViewModel) {
     val frac = if (total > 0) (usable.toFloat() / total).coerceIn(0f, 1f) else 0f
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("模型", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
+            Text("默认模型", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
             if (a.defaultModel.isNotBlank()) {
-                Text("默认 ${modelBase(a.defaultModel)}", style = IosText.caption(), color = p.secondaryLabel,
+                Text(modelBase(a.defaultModel), style = IosText.caption(), color = p.secondaryLabel,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            } else Spacer(Modifier.weight(1f))
+            } else Text("未设置", style = IosText.caption(), color = p.tertiaryLabel, modifier = Modifier.weight(1f))
             Text(
                 if (busy) "探测中…" else if (a.modelsCheckedAt <= 0L) "未探测" else "$usable/$total",
                 style = IosText.footnote(),
