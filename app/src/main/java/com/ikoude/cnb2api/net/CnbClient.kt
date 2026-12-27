@@ -486,21 +486,21 @@ class CnbClient(private val apiBase: String = "https://api.cnb.cool") {
      * 返回 null 表示通过；否则是一句可直接展示的原因。
      */
     /** 取该仓库当前工作区的网关地址（供向导里临时探测模型用）。 */
-    suspend fun workspaceGatewayUrl(token: String, repo: String, port: Int): String? {
+    suspend fun workspaceGatewayUrl(token: String, repo: String, port: Int, branch: String = ""): String? {
         val slug = com.ikoude.cnb2api.data.normalizeRepo(repo)
         if (!slug.contains("/")) return null
         return try {
-            val row = pickWorkspace(listWorkspaces(token, slug)) ?: return null
+            val row = pickWorkspace(listWorkspaces(token, slug), branch) ?: return null
             val sn = row.optString("sn", "")
             if (sn.isBlank()) null else resolveUrl(token, slug, sn, port)
         } catch (e: Exception) { null }
     }
 
-    suspend fun verifyProxyKey(token: String, repo: String, proxyKey: String, port: Int): String? {
+    suspend fun verifyProxyKey(token: String, repo: String, proxyKey: String, port: Int, branch: String = ""): String? {
         val slug = com.ikoude.cnb2api.data.normalizeRepo(repo)
         if (!slug.contains("/")) return "仓库需要 组织/仓库"
         return try {
-            val row = pickWorkspace(listWorkspaces(token, slug)) ?: return "该仓库还没有工作区，启动后再验证"
+            val row = pickWorkspace(listWorkspaces(token, slug), branch) ?: return "该仓库还没有工作区，启动后再验证"
             val sn = row.optString("sn", "")
             if (sn.isBlank()) return "工作区编号缺失"
             val url = resolveUrl(token, slug, sn, port) ?: return "取不到工作区地址，稍后再验证"

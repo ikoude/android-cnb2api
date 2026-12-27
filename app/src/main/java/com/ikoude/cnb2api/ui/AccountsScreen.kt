@@ -705,7 +705,7 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
                                 modifier = Modifier.fillMaxWidth()) {
                                 busy = true; modelProbeBusy = true; message = "模型探测中…"
                                 scope.launch {
-                                    vm.probeModelsPreview(token.trim(), finalRepo(), proxyKey.trim()).fold(
+                                    vm.probeModelsPreview(token.trim(), finalRepo(), proxyKey.trim(), branch.trim()).fold(
                                         onSuccess = { (models, total) ->
                                             previewModels = models; previewTotal = total
                                             if (defaultModel !in models) defaultModel = ""
@@ -731,7 +731,7 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
                         ) {
                             busy = true; message = "验证中…"
                             scope.launch {
-                                val err = vm.verifyProxyKey(token.trim(), finalRepo(), proxyKey.trim())
+                                val err = vm.verifyProxyKey(token.trim(), finalRepo(), proxyKey.trim(), branch.trim())
                                 message = err ?: "密钥可用 · 网关接受该 PROXY_KEY"
                                 busy = false
                             }
