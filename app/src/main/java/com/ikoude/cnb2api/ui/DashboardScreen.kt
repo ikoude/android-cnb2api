@@ -366,6 +366,7 @@ fun AccountCard(
     val p = LocalIos.current
     val clipboard = LocalClipboardManager.current
     var detailOpen by remember { mutableStateOf(false) }
+    var modelDialogOpen by remember { mutableStateOf(false) }
     val percent = ((a.ledger?.credit?.usedPercent ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f)
     val ringColor = when (a.state) {
         WorkState.MISCONFIGURED -> p.red
@@ -463,7 +464,7 @@ fun AccountCard(
                     HorizontalDivider(color = p.separator, thickness = 0.5.dp)
                     AccountQuotaSummary("AI credits", "cr", a.ledger?.credit)
                     AccountQuotaSummary("核时", "h", a.ledger?.coreHours)
-                    AccountModelProgress(a, vm)
+                    AccountModelProgress(a, vm, onManage = { modelDialogOpen = true })
                     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         val foot = buildList {
                             if (a.branch.isNotBlank()) add("分支 ${a.branch}")
@@ -491,6 +492,7 @@ fun AccountCard(
             }
         }
         if (detailOpen) AccountDetailDialog(a) { detailOpen = false }
+        if (modelDialogOpen) AccountModelsDialog(a, vm) { modelDialogOpen = false }
     }
 }
 
@@ -616,7 +618,7 @@ private fun AccountQuotaSummary(label: String, unit: String, b: Bucket?) {
 }
 
 @Composable
-private fun AccountModelProgress(a: AccountSnapshot, vm: MainViewModel) {
+private fun AccountModelProgress(a: AccountSnapshot, vm: MainViewModel, onManage: () -> Unit) {
     val p = LocalIos.current
     val probeMap by vm.modelProbe.collectAsStateWithLifecycle()
     val status = probeMap[a.identity].orEmpty()
@@ -627,6 +629,15 @@ private fun AccountModelProgress(a: AccountSnapshot, vm: MainViewModel) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("模型", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
+            Text(
+                if (busy) "探测中…" else "探测模型",
+                style = IosText.caption(), color = if (busy) p.gray else p.blue,
+                textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                modifier = Modifier.weight(1f).clickable(enabled = !busy) { vm.probeAccountModels(a.identity) }
+                    .padding(vertical = 4.dp, horizontal = 4.dp),
+            )
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.weight(1f).height(3.dp).clip(RoundedCornerShape(2.dp))
                     .background(p.separator.copy(alpha = 0.4f)),
@@ -638,15 +649,12 @@ private fun AccountModelProgress(a: AccountSnapshot, vm: MainViewModel) {
             }
             Text(
                 if (a.modelsCheckedAt <= 0L) " 未探测" else " $usable/$total",
-                style = IosText.footnote(),
-                color = if (usable > 0) p.label else p.secondaryLabel,
+                style = IosText.footnote(), color = if (usable > 0) p.label else p.secondaryLabel,
             )
-            Text(
-                if (busy) " 探测中…" else " 探测模型",
-                style = IosText.caption(), color = if (busy) p.gray else p.blue,
-                modifier = Modifier.clickable(enabled = !busy) { vm.probeAccountModels(a.identity) }
-                    .padding(vertical = 4.dp, horizontal = 4.dp),
-            )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Text("模型管理", style = IosText.caption(), color = p.blue,
+                modifier = Modifier.clickable { onManage() }.padding(vertical = 4.dp, horizontal = 4.dp))
         }
     }
 }
