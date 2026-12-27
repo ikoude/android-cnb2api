@@ -460,14 +460,6 @@ fun AccountCard(
                             maxLines = 2,
                         )
                     }
-                    HorizontalDivider(color = p.separator, thickness = 0.5.dp)
-                    Text("额度", style = IosText.caption(), color = p.tertiaryLabel)
-                    AccountQuotaSummary("AI credits", "cr", a.ledger?.credit)
-                    AccountQuotaSummary("核时", "h", a.ledger?.coreHours)
-                    AccountTrendBlock(a.trend)
-                    HorizontalDivider(color = p.separator, thickness = 0.5.dp)
-                    Text("模型", style = IosText.caption(), color = p.tertiaryLabel)
-                    AccountModelProgress(a, vm)
                     val foot = buildList {
                         if (a.branch.isNotBlank()) add("分支 ${a.branch}")
                         val up = formatUptime(a.runningSince)
@@ -482,6 +474,14 @@ fun AccountCard(
                     ) {
                         foot.forEach { IosBadge(it, p.secondaryLabel) }
                     }
+                    HorizontalDivider(color = p.separator, thickness = 0.5.dp)
+                    Text("额度", style = IosText.caption(), color = p.tertiaryLabel)
+                    AccountQuotaSummary("AI credits", "cr", a.ledger?.credit)
+                    AccountQuotaSummary("核时", "h", a.ledger?.coreHours)
+                    AccountTrendBlock(a.trend)
+                    HorizontalDivider(color = p.separator, thickness = 0.5.dp)
+                    Text("模型", style = IosText.caption(), color = p.tertiaryLabel)
+                    AccountModelProgress(a, vm)
                 }
             }
             HorizontalDivider(color = p.separator, thickness = 0.5.dp)
