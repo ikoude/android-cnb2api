@@ -2,6 +2,9 @@ package com.ikoude.cnb2api.net
 
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
@@ -16,6 +19,7 @@ object OnlinePresenceClient {
     private const val CONFIG_PATH = "https://raw.githubusercontent.com/ikoude/android-cnb2api/main/online-config.json"
     private val CONFIG_URLS = listOf(
         CONFIG_PATH,
+        "https://github.com/ikoude/android-cnb2api/raw/refs/heads/main/online-config.json",
         "https://gh-proxy.com/$CONFIG_PATH",
         "https://gh-proxy.org/$CONFIG_PATH",
         "https://v6.gh-proxy.org/$CONFIG_PATH",
@@ -47,20 +51,37 @@ object OnlinePresenceClient {
         return (u.scheme == "http" || u.scheme == "https") && u.host.isNotBlank()
     }
 
-    /** 读仓库 online-config.json；GitHub raw 不可达时自动走国内镜像/CDN。 */
+    /** 读仓库 online-config.json；GitHub raw 不可达时自动走国内镜像/CDN。并行比对所有源，选 updatedAt 最新的。 */
     suspend fun fetchDefaultServiceUrl(): String? = withContext(Dispatchers.IO) {
-        for (u in configCandidates()) {
-            try {
-                val req = Request.Builder().url(u).header("User-Agent", "cnb2api-android").build()
-                configClient.newCall(req).execute().use { res ->
-                    if (!res.isSuccessful) { Log.d("OnlinePresence", "config ${res.code} $u"); return@use }
-                    val j = JSONObject(res.body?.string().orEmpty())
-                    val v = j.optString("onlineCounterUrl").ifBlank { j.optString("url") }.trim().trimEnd('/')
-                    if (isValidServiceUrl(v)) { Log.d("OnlinePresence", "config accepted $v"); return@withContext v }
+        coroutineScope {
+            val results = configCandidates().map { u ->
+                async {
+                    try {
+                        val req = Request.Builder().url(u).header("User-Agent", "cnb2api-android").build()
+                        configClient.newCall(req).execute().use { res ->
+                            if (!res.isSuccessful) { Log.d("OnlinePresence", "config ${res.code} $u"); return@use null }
+                            val j = JSONObject(res.body?.string().orEmpty())
+                            val v = j.optString("onlineCounterUrl").ifBlank { j.optString("url") }.trim().trimEnd('/')
+                            if (isValidServiceUrl(v)) Pair(v, updatedAt(j)) else null
+                        }
+                    } catch (e: Exception) { Log.d("OnlinePresence", "config fail $u ${e.javaClass.simpleName}"); null }
                 }
-            } catch (e: Exception) { Log.d("OnlinePresence", "config fail $u ${e.javaClass.simpleName}") }
+            }.awaitAll().filterNotNull()
+            if (results.isEmpty()) null else {
+                val best = results.maxByOrNull { it.second }
+                Log.d("OnlinePresence", "config accepted ${best?.first}")
+                best?.first
+            }
         }
-        null
+    }
+
+    private fun updatedAt(j: JSONObject): Long {
+        val raw = j.opt("updatedAt") ?: return 0L
+        return when (raw) {
+            is Number -> raw.toLong()
+            is String -> raw.toLongOrNull() ?: runCatching { java.time.Instant.parse(raw).toEpochMilli() }.getOrDefault(0L)
+            else -> 0L
+        }
     }
 
     suspend fun beat(baseUrl: String, instanceId: String, version: String): Int? = withContext(Dispatchers.IO) {

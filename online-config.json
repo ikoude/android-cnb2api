@@ -1,5 +1,6 @@
 {
   "onlineCounterUrl": "https://online.ikoude.com",
   "windowSec": 300,
+  "updatedAt": "2026-12-28T01:53:00Z",
   "note": "Deploy docs/online-counter-worker.js, then put the Worker root URL in onlineCounterUrl. Empty disables online count."
 }
