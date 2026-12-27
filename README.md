@@ -241,8 +241,8 @@ export JAVA_HOME=<JDK17 路径>
 
 ### 在线设备数
 
-- 全应用匿名在线统计：每台安装生成随机匿名实例 ID，每 60 秒 `POST /presence`，`GET /count` 读最近 5 分钟在线设备数；不上传账号、令牌、PROXY_KEY、IP。
-- 仪表盘顶部统计不再混入「在线」，改为独立的「在线设备 / 全应用匿名统计 · 最近 5 分钟在线」卡片（未配置显示 `—`）。
+- 全应用所有已安装设备的最近 5 分钟在线数：每台安装生成随机匿名实例 ID，每 60 秒 `POST /presence`，`GET /count` 读最近 5 分钟在线设备数；不上传账号、令牌、PROXY_KEY、IP。
+- 仪表盘顶部统计不再混入「在线」，改为独立的「在线设备 / 所有已安装设备的最近 5 分钟在线数 · 最近 5 分钟在线」卡片（未配置显示 `—`）。
 - 默认在线统计服务地址由仓库根目录 `online-config.json` 的 `onlineCounterUrl` 提供；本地设置地址为空/非法时自动读取，GitHub raw 不可达按国内镜像回退，按 `updatedAt` 选最新配置并按分钟 cache-buster，成功地址本机缓存。
 - Cloudflare Worker 实现见 `docs/online-counter-worker.js`，部署说明见 `docs/ONLINE_COUNT.md`（Worker 绑定 KV 变量 `ONLINE`；自定义域 `online.ikoude.com` 已接入）。
 

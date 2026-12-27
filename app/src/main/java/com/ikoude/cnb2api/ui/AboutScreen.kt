@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -40,6 +42,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.ikoude.cnb2api.R
@@ -181,8 +189,7 @@ fun AboutScreen(@Suppress("UNUSED_PARAMETER") vm: MainViewModel) {
             if (updateInfo != null) {
                 val info = updateInfo!!
                 IosRow(
-                    title = "下载并安装 v${info.version}",
-                    subtitle = if (downloading) "下载中 $downloadProgress%…" else "点击下载并安装（App 内下载）",
+                    title = if (downloading) "下载中 $downloadProgress%…" else "下载并安装 v${info.version}（App 内）",
                     onClick = { doDownload() },
                     trailing = { if (!downloading) IosChevron(false) },
                     showDivider = true,
@@ -196,8 +203,7 @@ fun AboutScreen(@Suppress("UNUSED_PARAMETER") vm: MainViewModel) {
                 if (info.notes.isNotBlank()) {
                     Text("更新说明", style = IosText.caption(), color = p.secondaryLabel,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp))
-                    Text(info.notes, style = IosText.footnote(), color = p.label,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 8.dp))
+                    MarkdownNotes(info.notes)
                 }
             }
             if (downloadMessage.isNotBlank()) {
@@ -254,4 +260,47 @@ private fun installApk(context: Context, file: File): Boolean {
         context.startActivity(i)
         true
     } catch (e: Exception) { false }
+}
+
+/** 轻量 Markdown：### 标题、- 列表、**粗体**、`代码`。 */
+@Composable
+private fun MarkdownNotes(text: String) {
+    val p = LocalIos.current
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        text.lines().forEach { raw ->
+            val line = raw.trimEnd()
+            when {
+                line.startsWith("### ") -> Text(
+                    markdownInline(line.removePrefix("### ")),
+                    style = IosText.footnote().copy(fontWeight = FontWeight.SemiBold), color = p.label,
+                )
+                line.startsWith("## ") -> Text(
+                    markdownInline(line.removePrefix("## ")),
+                    style = IosText.body().copy(fontWeight = FontWeight.SemiBold), color = p.label,
+                )
+                line.startsWith("- ") -> Text(
+                    markdownInline("• " + line.removePrefix("- ")),
+                    style = IosText.footnote(), color = p.label,
+                )
+                line.isBlank() -> Spacer(Modifier.height(3.dp))
+                else -> Text(markdownInline(line), style = IosText.footnote(), color = p.label)
+            }
+        }
+    }
+}
+
+private fun markdownInline(src: String): AnnotatedString = buildAnnotatedString {
+    val re = Regex("""\*\*(.+?)\*\*|`([^`]+)`""")
+    var last = 0
+    for (m in re.findAll(src)) {
+        append(src.substring(last, m.range.first))
+        val bold = m.groups[1]?.value
+        if (bold != null) withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(bold) }
+        else withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(m.groups[2]?.value.orEmpty()) }
+        last = m.range.last + 1
+    }
+    append(src.substring(last))
 }
