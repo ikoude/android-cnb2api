@@ -459,12 +459,14 @@ fun AccountCard(
                             maxLines = 2,
                         )
                     }
-                    AccountTrendBlock(a.trend)
                     HorizontalDivider(color = p.separator, thickness = 0.5.dp)
                     AccountQuotaSummary("AI credits", "cr", a.ledger?.credit)
                     AccountQuotaSummary("核时", "h", a.ledger?.coreHours)
+                    AccountTrendBlock(a.trend)
+                    HorizontalDivider(color = p.separator, thickness = 0.5.dp)
                     AccountModelProgress(a, vm, onManage = { modelDialogOpen = true })
-                    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    HorizontalDivider(color = p.separator, thickness = 0.5.dp)
+                    Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         val foot = buildList {
                             if (a.branch.isNotBlank()) add("分支 ${a.branch}")
                             val up = formatUptime(a.runningSince)
@@ -685,7 +687,7 @@ private fun AccountTrendBlock(trend: TrendInfo?) {
             Text("已用 ${num1(pts.first().p)}% → ${num1(pts.last().p)}%",
                 style = IosText.caption(), color = p.trend)
         }
-        Canvas(Modifier.fillMaxWidth().height(30.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(24.dp)) {
             fun pointAt(i: Int): Offset {
                 val pt = pts[i]
                 return Offset(
