@@ -189,7 +189,7 @@ fun AboutScreen(@Suppress("UNUSED_PARAMETER") vm: MainViewModel) {
             if (updateInfo != null) {
                 val info = updateInfo!!
                 IosRow(
-                    title = if (downloading) "下载中 $downloadProgress%…" else "下载并安装 v${info.version}（App 内）",
+                    title = if (downloading) "下载中 $downloadProgress%…" else "下载并安装 v${info.version}",
                     onClick = { doDownload() },
                     trailing = { if (!downloading) IosChevron(false) },
                     showDivider = true,

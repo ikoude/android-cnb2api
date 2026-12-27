@@ -123,7 +123,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (UpdateChecker.isNewer(info.version, cur)) {
                     _updateInfo.value = info
                     _updateMessage.value = "发现新版本 v${info.version}（来源：${info.source}）"
-                    if (!_updateDismissed.value) notify("发现新版本 v${info.version} · 前往「关于」更新")
                 } else {
                     _updateInfo.value = null
                     _updateMessage.value = "已是最新版本（v$cur）"
