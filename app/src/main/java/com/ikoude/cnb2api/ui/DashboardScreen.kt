@@ -448,7 +448,6 @@ fun AccountCard(
                             if (a.belowFloor) IosBadge("保底停用", p.red)
                             else if (a.lowCredit) IosBadge("额度告急", p.orange)
                         }
-                        if (a.defaultModel.isNotBlank()) IosBadge("默认 ${modelBase(a.defaultModel)}", p.blue)
                     }
                     val diagnosis = a.lastError?.takeIf { it.isNotBlank() }
                         ?: if (a.coolingUntil > System.currentTimeMillis()) "冷却中 · ${a.coolingReason}" else null
@@ -630,30 +629,28 @@ private fun AccountModelProgress(a: AccountSnapshot, vm: MainViewModel, onManage
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("模型", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
             Text(
-                if (busy) "探测中…" else "探测模型",
-                style = IosText.caption(), color = if (busy) p.gray else p.blue,
+                if (busy) "探测中…" else if (a.modelsCheckedAt <= 0L) "未探测" else "$usable/$total",
+                style = IosText.footnote(),
+                color = if (usable > 0) p.label else p.secondaryLabel,
                 textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                modifier = Modifier.weight(1f).clickable(enabled = !busy) { vm.probeAccountModels(a.identity) }
-                    .padding(vertical = 4.dp, horizontal = 4.dp),
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Box(
+            Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp))
+                .background(p.separator.copy(alpha = 0.4f)),
+        ) {
+            Box(
+                Modifier.fillMaxWidth(frac).fillMaxHeight().clip(RoundedCornerShape(2.dp))
+                    .background(if (usable > 0) p.blue else p.gray),
             )
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.weight(1f).height(3.dp).clip(RoundedCornerShape(2.dp))
-                    .background(p.separator.copy(alpha = 0.4f)),
-            ) {
-                Box(
-                    Modifier.fillMaxWidth(frac).fillMaxHeight().clip(RoundedCornerShape(2.dp))
-                        .background(if (usable > 0) p.blue else p.gray),
-                )
-            }
-            Text(
-                if (a.modelsCheckedAt <= 0L) " 未探测" else " $usable/$total",
-                style = IosText.footnote(), color = if (usable > 0) p.label else p.secondaryLabel,
-            )
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Text("模型管理", style = IosText.caption(), color = p.blue,
+            Text("默认", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
+            if (a.defaultModel.isNotBlank()) IosBadge(modelBase(a.defaultModel), p.blue)
+            else Text("未设置", style = IosText.caption(), color = p.tertiaryLabel)
+            Spacer(Modifier.weight(1f))
+            Text("管理模型", style = IosText.caption(), color = p.blue,
                 modifier = Modifier.clickable { onManage() }.padding(vertical = 4.dp, horizontal = 4.dp))
         }
     }
