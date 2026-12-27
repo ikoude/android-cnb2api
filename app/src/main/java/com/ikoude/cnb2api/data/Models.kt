@@ -143,6 +143,8 @@ data class AppSnapshot(
     val stats: GatewayStats = GatewayStats(),
     val settings: AppSettings = AppSettings(),
     val logs: List<LogLine> = emptyList(),
+    /** 本项目 App 在线设备数；null 表示未配置/未知。 */
+    val onlineDevices: Int? = null,
 )
 
 fun formatUptime(since: Long, now: Long = System.currentTimeMillis()): String {

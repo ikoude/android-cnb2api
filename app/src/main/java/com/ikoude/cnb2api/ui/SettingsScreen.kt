@@ -96,6 +96,7 @@ fun SettingsScreen(vm: MainViewModel) {
     var webdavPassword by rememberSaveable { mutableStateOf(s.settings.webdavPassword) }
     var autoBackup by rememberSaveable { mutableStateOf(s.settings.autoBackup) }
     var autoBackupEveryHours by rememberSaveable { mutableStateOf(s.settings.autoBackupEveryHours.toString()) }
+    var onlineCounterUrl by rememberSaveable { mutableStateOf(s.settings.onlineCounterUrl) }
     // WebDAV 用独立草稿：输入时不落盘，点「保存 WebDAV」才生效。
     var savedWebdavUrl by rememberSaveable { mutableStateOf(s.settings.webdavUrl) }
     var savedWebdavUser by rememberSaveable { mutableStateOf(s.settings.webdavUser) }
@@ -155,6 +156,7 @@ fun SettingsScreen(vm: MainViewModel) {
         autoBackup = savedAutoBackup,
         autoBackupEveryHours = autoBackupEveryHours.toIntOrNull() ?: 0,
         backupPassword = backupPassword,
+        onlineCounterUrl = onlineCounterUrl,
     )
 
     fun autosave() {
@@ -189,6 +191,7 @@ fun SettingsScreen(vm: MainViewModel) {
         savedWebdavUser = v.webdavUser
         savedWebdavPassword = v.webdavPassword
         savedAutoBackup = v.autoBackup
+        onlineCounterUrl = v.onlineCounterUrl
         backupPassword = v.backupPassword
     }
 
@@ -388,6 +391,11 @@ fun SettingsScreen(vm: MainViewModel) {
 
         IosSection(header = "模型") {
             IosFieldRow("模型清单", models, { models = it; autosave() }, "逗号分隔", showDivider = false)
+        }
+
+        IosSection(header = "在线统计", footer = "填写已部署的 Worker 根地址；App 用匿名实例 ID 每 60 秒心跳一次，服务端按最近 5 分钟去重。留空关闭。") {
+            IosFieldRow("服务地址", onlineCounterUrl, { onlineCounterUrl = it; autosave() },
+                "https://online.example.workers.dev", keyboardType = KeyboardType.Uri, showDivider = false)
         }
 
 

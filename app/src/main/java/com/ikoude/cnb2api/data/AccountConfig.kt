@@ -51,6 +51,8 @@ data class AppSettings(
     val autoBackup: Boolean = false,
     val autoBackupEveryHours: Int = 0,
     val backupPassword: String = "",
+    /** 项目在线设备统计服务根地址；留空关闭匿名心跳与在线计数。 */
+    val onlineCounterUrl: String = "",
 ) {
     val modelList: List<String>
         get() = models.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()

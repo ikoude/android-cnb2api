@@ -108,6 +108,7 @@ class SecureStore(context: Context) {
         autoBackup = prefs.getBoolean("autoBackup", false),
         autoBackupEveryHours = prefs.getInt("autoBackupEveryHours", 0),
         backupPassword = prefs.getString("backupPassword", "") ?: "",
+        onlineCounterUrl = prefs.getString("onlineCounterUrl", "") ?: "",
         )
     }
 
@@ -139,8 +140,18 @@ class SecureStore(context: Context) {
             .putBoolean("autoBackup", effective.autoBackup)
             .putInt("autoBackupEveryHours", effective.autoBackupEveryHours.coerceAtLeast(0))
             .putString("backupPassword", effective.backupPassword)
+            .putString("onlineCounterUrl", effective.onlineCounterUrl.trim())
             .apply()
         return effective
+    }
+
+    /** 每台安装生成一次匿名实例 ID；仅用于在线去重，不含账号/密钥/设备标识。 */
+    fun onlineInstanceId(): String {
+        val old = prefs.getString("onlineInstanceId", "") ?: ""
+        if (old.isNotBlank()) return old
+        val id = ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+        prefs.edit().putString("onlineInstanceId", id).apply()
+        return id
     }
 
     fun clear() = prefs.edit().clear().apply()

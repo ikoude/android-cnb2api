@@ -11,6 +11,7 @@ import com.ikoude.cnb2api.data.AppSnapshot
 import com.ikoude.cnb2api.data.Backup
 import com.ikoude.cnb2api.data.OrgOption
 import com.ikoude.cnb2api.net.CnbClient
+import com.ikoude.cnb2api.net.OnlinePresenceClient
 import com.ikoude.cnb2api.net.WebDav
 import com.ikoude.cnb2api.server.GatewayService
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +51,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _notice = MutableStateFlow("")
     val notice: StateFlow<String> = _notice.asStateFlow()
 
+    /** 项目级在线设备数（中心服务返回；null=未配置或暂时未知）。 */
+    private val _onlineDevices = MutableStateFlow<Int?>(null)
+    private var presenceJob: Job? = null
+    private var presenceUrl = ""
+
     /** 主题即时预览：设置页选择外观/主题色时先套用，保存后再落盘。 */
     private val _themeOverride = MutableStateFlow<Pair<String, String>?>(null)
     val themeOverride: StateFlow<Pair<String, String>?> = _themeOverride.asStateFlow()
@@ -69,10 +75,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 maybePeriodicBackup()
             }
         }
+        startOnlinePresence(_settings.value.onlineCounterUrl)
         // 快照含网卡枚举等系统调用，放到后台线程计算；StateFlow 赋值线程安全，采集回到主线程。
         viewModelScope.launch(Dispatchers.Default) {
             while (isActive) {
-                val s = manager.snapshot()
+                val s = manager.snapshot().copy(onlineDevices = _onlineDevices.value)
                 _snapshot.value = s
                 delay(1000)
             }
@@ -109,7 +116,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (old.gatewayPort != stored.gatewayPort || old.listenHost != stored.listenHost) {
             scheduleGatewayRestart()
         }
+        startOnlinePresence(stored.onlineCounterUrl)
         scheduleAutoBackup(stored)
+    }
+
+    /** 配置变化时重建在线心跳（匿名 ID 每 60 秒上报一次，服务端按 5 分钟窗口去重）。 */
+    private fun startOnlinePresence(url: String) {
+        val clean = url.trim().trimEnd('/')
+        if (clean == presenceUrl) return
+        presenceUrl = clean
+        presenceJob?.cancel()
+        presenceJob = null
+        _onlineDevices.value = null
+        if (clean.isBlank()) return
+        presenceJob = viewModelScope.launch(Dispatchers.IO) {
+            val id = cnbApp.store.onlineInstanceId()
+            while (isActive) {
+                val n = OnlinePresenceClient.beat(clean, id, "")
+                if (n != null) _onlineDevices.value = n
+                delay(60 * 1000L)
+            }
+        }
     }
 
     /**

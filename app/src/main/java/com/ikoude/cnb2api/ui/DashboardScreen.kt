@@ -323,6 +323,8 @@ private fun StatsCard(s: AppSnapshot) {
     ) {
         Stat("账号", s.accounts.size.toString(), Modifier.weight(1f))
         VDivider()
+        Stat("在线", s.onlineDevices?.toString() ?: "—", Modifier.weight(1f))
+        VDivider()
         Stat("可派活", s.accounts.count { it.usable }.toString(), Modifier.weight(1f))
         VDivider()
         Stat("请求", s.stats.requests.toString(), Modifier.weight(1f))
