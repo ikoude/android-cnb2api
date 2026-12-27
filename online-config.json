@@ -1,5 +1,5 @@
 {
-  "onlineCounterUrl": "https://cnb2api-online.ota.workers.dev",
+  "onlineCounterUrl": "https://online.ikoude.com",
   "windowSec": 300,
   "note": "Deploy docs/online-counter-worker.js, then put the Worker root URL in onlineCounterUrl. Empty disables online count."
 }
