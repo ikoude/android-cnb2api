@@ -12,6 +12,8 @@ import com.ikoude.cnb2api.data.Backup
 import com.ikoude.cnb2api.data.OrgOption
 import com.ikoude.cnb2api.net.CnbClient
 import com.ikoude.cnb2api.net.OnlinePresenceClient
+import com.ikoude.cnb2api.net.UpdateChecker
+import com.ikoude.cnb2api.net.UpdateInfo
 import com.ikoude.cnb2api.net.WebDav
 import com.ikoude.cnb2api.server.GatewayService
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +55,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** 项目级在线设备数（中心服务返回；null=未配置或暂时未知）。 */
     private val _onlineDevices = MutableStateFlow<Int?>(null)
+    private val _updateInfo = MutableStateFlow<UpdateInfo?>(null)
+    val updateInfo: StateFlow<UpdateInfo?> = _updateInfo.asStateFlow()
+    private val _updateMessage = MutableStateFlow("")
+    val updateMessage: StateFlow<String> = _updateMessage.asStateFlow()
+    private val _updateChecking = MutableStateFlow(false)
+    val updateChecking: StateFlow<Boolean> = _updateChecking.asStateFlow()
+    private val _updateDismissed = MutableStateFlow(false)
+    val updateDismissed: StateFlow<Boolean> = _updateDismissed.asStateFlow()
     private var presenceJob: Job? = null
     private var presenceConfiguredUrl = ""
     private var presenceActiveUrl = ""
@@ -77,6 +87,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         startOnlinePresence(_settings.value.onlineCounterUrl)
+        viewModelScope.launch { delay(2500); checkForUpdate(false) }
         // 快照含网卡枚举等系统调用，放到后台线程计算；StateFlow 赋值线程安全，采集回到主线程。
         viewModelScope.launch(Dispatchers.Default) {
             while (isActive) {
@@ -99,6 +110,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun notify(text: String) { _notice.value = text }
     fun clearNotice() { _notice.value = "" }
+
+    /** 启动时/手动检查 GitHub Release；发现新版全局横幅 + Toast 提示，避免用户不知情。 */
+    fun checkForUpdate(manual: Boolean = false) {
+        if (_updateChecking.value) return
+        _updateChecking.value = true
+        _updateMessage.value = "正在检查更新…"
+        viewModelScope.launch {
+            try {
+                val info = UpdateChecker.fetchLatest()
+                val cur = appVersionName()
+                if (UpdateChecker.isNewer(info.version, cur)) {
+                    _updateInfo.value = info
+                    _updateMessage.value = "发现新版本 v${info.version}（来源：${info.source}）"
+                    if (!_updateDismissed.value) notify("发现新版本 v${info.version} · 前往「关于」更新")
+                } else {
+                    _updateInfo.value = null
+                    _updateMessage.value = "已是最新版本（v$cur）"
+                }
+            } catch (e: Exception) {
+                _updateMessage.value = "检查更新失败 · ${e.message ?: e.javaClass.simpleName}"
+            } finally { _updateChecking.value = false }
+        }
+    }
+
+    fun dismissUpdateBanner() { _updateDismissed.value = true }
+
+    private fun appVersionName(): String = try {
+        val app = getApplication<Application>()
+        app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: ""
+    } catch (_: Exception) { "" }
 
     fun saveAccounts(list: List<AccountConfig>) {
         manager.configure(list, manager.settings)

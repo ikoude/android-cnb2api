@@ -4,13 +4,16 @@ import android.app.Activity
 import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerSnapDistance
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
@@ -22,8 +25,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -34,6 +40,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ikoude.cnb2api.R
 import com.ikoude.cnb2api.ui.ios.IosTab
 import com.ikoude.cnb2api.ui.ios.IosTabBar
+import com.ikoude.cnb2api.ui.ios.IosText
 import com.ikoude.cnb2api.ui.ios.IosTheme
 import com.ikoude.cnb2api.ui.ios.LocalIos
 import com.ikoude.cnb2api.vm.MainViewModel
@@ -47,6 +54,8 @@ private data class TabSpec(val id: String, val label: String, @DrawableRes val i
 @Composable
 fun AppShell(vm: MainViewModel) {
     val notice by vm.notice.collectAsStateWithLifecycle()
+    val updateInfo by vm.updateInfo.collectAsStateWithLifecycle()
+    val updateDismissed by vm.updateDismissed.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val themeOverride by vm.themeOverride.collectAsStateWithLifecycle()
     val tabsOverride by vm.tabsOverride.collectAsStateWithLifecycle()
@@ -179,6 +188,21 @@ fun AppShell(vm: MainViewModel) {
                             }
                         }
                     }
+                }
+            }
+            if (updateInfo != null && !updateDismissed) {
+                Row(
+                    Modifier.align(androidx.compose.ui.Alignment.BottomCenter).fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 76.dp)
+                        .clip(RoundedCornerShape(10.dp)).background(p.blue)
+                        .clickable { if (visible.any { it.id == "about" }) currentTab = "about" }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    Text("发现新版本 v${updateInfo!!.version} · 点击查看", style = IosText.footnote(), color = Color.White,
+                        modifier = Modifier.weight(1f))
+                    Text("×", style = IosText.title(), color = Color.White,
+                        modifier = Modifier.clickable { vm.dismissUpdateBanner() }.padding(horizontal = 4.dp))
                 }
             }
             Box(

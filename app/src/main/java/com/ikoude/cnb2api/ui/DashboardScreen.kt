@@ -118,6 +118,7 @@ fun DashboardScreen(vm: MainViewModel) {
     ) {
         IosLargeTitle("仪表盘")
         StatsCard(s)
+        OnlineDevicesCard(s.onlineDevices)
         val orgLedgers = s.accounts.mapNotNull { a -> a.ledger?.let { a.org to it } }
             .distinctBy { it.first }.map { it.second }
         val totalCredit = combineBuckets(orgLedgers.mapNotNull { it.credit })
@@ -323,13 +324,27 @@ private fun StatsCard(s: AppSnapshot) {
     ) {
         Stat("账号", s.accounts.size.toString(), Modifier.weight(1f))
         VDivider()
-        Stat("在线", s.onlineDevices?.toString() ?: "—", Modifier.weight(1f))
-        VDivider()
         Stat("可派活", s.accounts.count { it.usable }.toString(), Modifier.weight(1f))
         VDivider()
         Stat("请求", s.stats.requests.toString(), Modifier.weight(1f))
         VDivider()
         Stat("换号", s.stats.failovers.toString(), Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun OnlineDevicesCard(online: Int?) {
+    val p = LocalIos.current
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.card)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("本 App 在线设备", style = IosText.body(), color = p.label)
+            Text("匿名在线统计 · 最近 5 分钟", style = IosText.caption(), color = p.secondaryLabel)
+        }
+        Text(online?.toString() ?: "—", style = IosText.title(), color = p.label)
     }
 }
 
