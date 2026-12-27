@@ -579,7 +579,7 @@ internal fun AccountModelsDialog(a: AccountSnapshot, vm: MainViewModel, onDismis
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 if (a.modelsCheckedAt <= 0L) "还没有可用模型"
-                else "可用 ${a.availableModels.size}/${if (a.modelTotal > 0) a.modelTotal else a.availableModels.size} · 点一行选择默认",
+                else "可用 ${a.availableModels.size} 个 · 点一行选择默认",
                 style = IosText.caption(), color = p.secondaryLabel,
             )
             if (a.availableModels.isNotEmpty()) {
@@ -648,7 +648,7 @@ private fun AccountModelProgress(a: AccountSnapshot, vm: MainViewModel) {
     val status = probeMap[a.identity].orEmpty()
     val busy = status.startsWith("探测中")
     val usable = a.availableModels.size
-    val total = if (a.modelTotal > 0) a.modelTotal else usable
+    val total = usable
     val frac = if (total > 0) (usable.toFloat() / total).coerceIn(0f, 1f) else 0f
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
