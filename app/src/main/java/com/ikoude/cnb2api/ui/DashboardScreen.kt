@@ -367,6 +367,7 @@ fun AccountCard(
     val clipboard = LocalClipboardManager.current
     var detailOpen by remember { mutableStateOf(false) }
     var modelDialogOpen by remember { mutableStateOf(false) }
+    var moreOpen by remember { mutableStateOf(false) }
     val percent = ((a.ledger?.credit?.usedPercent ?: 0.0) / 100.0).toFloat().coerceIn(0f, 1f)
     val ringColor = when (a.state) {
         WorkState.MISCONFIGURED -> p.red
@@ -464,7 +465,7 @@ fun AccountCard(
                     AccountQuotaSummary("核时", "h", a.ledger?.coreHours)
                     AccountTrendBlock(a.trend)
                     HorizontalDivider(color = p.separator, thickness = 0.5.dp)
-                    AccountModelProgress(a, vm, onManage = { modelDialogOpen = true })
+                    AccountModelProgress(a, vm)
                     HorizontalDivider(color = p.separator, thickness = 0.5.dp)
                     Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         val foot = buildList {
@@ -476,8 +477,6 @@ fun AccountCard(
                         }.joinToString(" · ")
                         Text(foot, style = IosText.caption(), color = p.tertiaryLabel, maxLines = 1,
                             overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Text("账号详情 ›", style = IosText.caption(), color = p.blue,
-                            modifier = Modifier.clickable { detailOpen = true }.padding(vertical = 4.dp))
                     }
                 }
             }
@@ -487,13 +486,36 @@ fun AccountCard(
                     IosButton("启动", style = IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) { vm.startAccount(a.identity) }
                 }
                 IosButton("刷新", style = IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) { vm.refreshAccount(a.identity) }
-                if (onDelete != null) {
-                    IosButton("删除", style = IosButtonStyle.DESTRUCTIVE, modifier = Modifier.weight(1f)) { onDelete() }
-                }
+                IosButton("更多", style = IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) { moreOpen = true }
             }
         }
         if (detailOpen) AccountDetailDialog(a) { detailOpen = false }
         if (modelDialogOpen) AccountModelsDialog(a, vm) { modelDialogOpen = false }
+        if (moreOpen) AccountActionsDialog(
+            onModels = { moreOpen = false; modelDialogOpen = true },
+            onDetail = { moreOpen = false; detailOpen = true },
+            onDelete = onDelete?.let { del -> { moreOpen = false; del() } },
+            onDismiss = { moreOpen = false },
+        )
+    }
+}
+
+@Composable
+private fun AccountActionsDialog(
+    onModels: () -> Unit,
+    onDetail: () -> Unit,
+    onDelete: (() -> Unit)?,
+    onDismiss: () -> Unit,
+) {
+    val p = LocalIos.current
+    IosDialog(onDismiss = onDismiss, title = "账号操作", confirmText = "关闭", dismissText = "", onConfirm = onDismiss) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            IosRow(title = "模型管理", subtitle = "可用模型 · 默认模型 · 探测模型", onClick = onModels)
+            IosRow(title = "账号详情", subtitle = "网关地址 · 分支 · 运行时长 · 工作区 ID", onClick = onDetail)
+            if (onDelete != null) {
+                IosRow(title = "删除账号", onClick = onDelete)
+            }
+        }
     }
 }
 
@@ -618,7 +640,7 @@ private fun AccountQuotaSummary(label: String, unit: String, b: Bucket?) {
 }
 
 @Composable
-private fun AccountModelProgress(a: AccountSnapshot, vm: MainViewModel, onManage: () -> Unit) {
+private fun AccountModelProgress(a: AccountSnapshot, vm: MainViewModel) {
     val p = LocalIos.current
     val probeMap by vm.modelProbe.collectAsStateWithLifecycle()
     val status = probeMap[a.identity].orEmpty()
@@ -650,9 +672,6 @@ private fun AccountModelProgress(a: AccountSnapshot, vm: MainViewModel, onManage
             Text("默认", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
             if (a.defaultModel.isNotBlank()) IosBadge(modelBase(a.defaultModel), p.blue)
             else Text("未设置", style = IosText.caption(), color = p.tertiaryLabel)
-            Spacer(Modifier.weight(1f))
-            Text("管理模型", style = IosText.caption(), color = p.blue,
-                modifier = Modifier.clickable { onManage() }.padding(vertical = 4.dp, horizontal = 4.dp))
         }
     }
 }
