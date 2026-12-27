@@ -342,7 +342,7 @@ private fun OnlineDevicesCard(online: Int?) {
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("在线设备", style = IosText.body(), color = p.label)
-            Text("匿名统计 · 近 5 分钟在线设备数", style = IosText.caption(), color = p.secondaryLabel)
+            Text("匿名统计 · 在线设备数（近五分钟内）", style = IosText.caption(), color = p.secondaryLabel)
         }
         Text(online?.toString() ?: "—", style = IosText.title(), color = p.label)
     }
