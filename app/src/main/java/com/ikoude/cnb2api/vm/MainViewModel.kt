@@ -240,31 +240,33 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (ids.isEmpty()) return
         _batchProbing.value = true
         viewModelScope.launch {
-            _batchProgress.value = "刷新账号中…"
-            try { manager.refreshAllAndWait() } catch (_: Exception) { }
-            val total = ids.size
-            val done = java.util.concurrent.atomic.AtomicInteger(0)
-            _batchProgress.value = "探测模型 0/$total…"
-            val messages = ids.map { id ->
-                async {
-                    _modelProbe.value = _modelProbe.value + (id to "探测中…")
-                    val msg = manager.probeAccountModels(id) { st ->
-                        _modelProbe.value = _modelProbe.value + (id to st)
+            try {
+                _batchProgress.value = "刷新账号中…"
+                try { manager.refreshAllAndWait() } catch (_: Exception) { }
+                val total = ids.size
+                val done = java.util.concurrent.atomic.AtomicInteger(0)
+                _batchProgress.value = "探测模型 0/$total…"
+                val messages = ids.map { id ->
+                    async {
+                        _modelProbe.value = _modelProbe.value + (id to "探测中…")
+                        val msg = manager.probeAccountModels(id) { st ->
+                            _modelProbe.value = _modelProbe.value + (id to st)
+                        }
+                        _modelProbe.value = _modelProbe.value + (id to msg)
+                        _batchProgress.value = "探测模型 ${done.incrementAndGet()}/$total…"
+                        msg
                     }
-                    _modelProbe.value = _modelProbe.value + (id to msg)
-                    _batchProgress.value = "探测模型 ${done.incrementAndGet()}/$total…"
-                    msg
-                }
-            }.awaitAll()
-            _batchProbing.value = false
-            _batchProgress.value = ""
-            val withModels = messages.count { it.startsWith("已找到") }
-            notify("刷新并探测完成 · $withModels/${ids.size} 个账号有可用模型")
+                }.awaitAll()
+                val withModels = messages.count { it.startsWith("已找到") }
+                notify("刷新并探测完成 · $withModels/${ids.size} 个账号有可用模型")
+            } catch (e: Exception) {
+                notify("刷新并探测失败 · ${e.message ?: e.javaClass.simpleName}")
+            } finally {
+                _batchProbing.value = false
+                _batchProgress.value = ""
+            }
         }
     }
-
-    /** 保留给旧调用方：只探测所有账号的模型。 */
-    fun probeAllAccountModels() = refreshAndProbeAll()
 
     suspend fun verifyProxyKey(token: String, repo: String, key: String): String? =
         cnb.verifyProxyKey(token, repo, key, manager.settings.port)
