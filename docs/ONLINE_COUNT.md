@@ -23,7 +23,8 @@ App 的取值优先级：
 2. 本地为空/不合法：自动读取 `online-config.json`；
 3. 本地地址语法正确但心跳连续失败：也回退到 `online-config.json`；
 4. `raw.githubusercontent.com` 不可达：依次尝试 `gh-proxy.com`、`gh-proxy.org`、`v6.gh-proxy.org`、`cdn.jsdelivr.net`、`fastly.jsdelivr.net`；
-5. 所有配置源都读不到或 `onlineCounterUrl` 为空：关闭在线统计，仪表盘显示 `—`。
+5. 配置请求按分钟带 `?t=` cache-buster，并把成功地址缓存在本机；即使镜像短暂命中旧空配置，也能继续用上次成功地址。
+6. 所有配置源和本地缓存都没有合法地址：关闭在线统计，仪表盘显示 `—`。
 
 部署好 Worker 后，只要更新 GitHub `main` 分支上的 `online-config.json` 即可改变默认地址，不需要更新 App 或重新发版。
 

@@ -1,5 +1,6 @@
 package com.ikoude.cnb2api.net
 
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -26,8 +27,20 @@ object OnlinePresenceClient {
         .callTimeout(10, TimeUnit.SECONDS)
         .connectTimeout(5, TimeUnit.SECONDS)
         .build()
+    private val configClient = client.newBuilder()
+        .callTimeout(4, TimeUnit.SECONDS)
+        .connectTimeout(3, TimeUnit.SECONDS)
+        .build()
+    private val beatClient = client.newBuilder()
+        .callTimeout(30, TimeUnit.SECONDS)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .build()
 
-    fun configCandidates(): List<String> = CONFIG_URLS
+    /** 按分钟给配置 URL 加 cache-buster，降低 CDN/代理命中旧缓存的概率。 */
+    fun configCandidates(): List<String> {
+        val t = System.currentTimeMillis() / 60_000L
+        return CONFIG_URLS.map { u -> u + (if ('?' in u) '&' else '?') + "t=$t" }
+    }
 
     fun isValidServiceUrl(url: String): Boolean {
         val u = url.trim().toHttpUrlOrNull() ?: return false
@@ -36,16 +49,16 @@ object OnlinePresenceClient {
 
     /** 读仓库 online-config.json；GitHub raw 不可达时自动走国内镜像/CDN。 */
     suspend fun fetchDefaultServiceUrl(): String? = withContext(Dispatchers.IO) {
-        for (u in CONFIG_URLS) {
+        for (u in configCandidates()) {
             try {
                 val req = Request.Builder().url(u).header("User-Agent", "cnb2api-android").build()
-                client.newCall(req).execute().use { res ->
-                    if (!res.isSuccessful) return@use
+                configClient.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) { Log.d("OnlinePresence", "config ${res.code} $u"); return@use }
                     val j = JSONObject(res.body?.string().orEmpty())
                     val v = j.optString("onlineCounterUrl").ifBlank { j.optString("url") }.trim().trimEnd('/')
-                    if (isValidServiceUrl(v)) return@withContext v
+                    if (isValidServiceUrl(v)) { Log.d("OnlinePresence", "config accepted $v"); return@withContext v }
                 }
-            } catch (_: Exception) { }
+            } catch (e: Exception) { Log.d("OnlinePresence", "config fail $u ${e.javaClass.simpleName}") }
         }
         null
     }
@@ -59,14 +72,18 @@ object OnlinePresenceClient {
             val post = Request.Builder().url("$base/presence")
                 .header("User-Agent", "cnb2api-android")
                 .post(body).build()
-            client.newCall(post).execute().use { if (!it.isSuccessful) return@withContext null }
+            beatClient.newCall(post).execute().use { res ->
+                Log.d("OnlinePresence", "presence ${res.code} $base")
+                if (!res.isSuccessful) return@withContext null
+            }
             val get = Request.Builder().url("$base/count")
                 .header("User-Agent", "cnb2api-android").build()
-            client.newCall(get).execute().use { res ->
+            beatClient.newCall(get).execute().use { res ->
+                Log.d("OnlinePresence", "count ${res.code} $base")
                 if (!res.isSuccessful) return@withContext null
                 val n = JSONObject(res.body?.string().orEmpty()).optInt("online", -1)
                 n.takeIf { it >= 0 }
             }
-        } catch (e: Exception) { null }
+        } catch (e: Exception) { Log.d("OnlinePresence", "beat fail $base ${e.javaClass.simpleName}"); null }
     }
 }

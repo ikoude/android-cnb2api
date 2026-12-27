@@ -9,6 +9,7 @@ class OnlinePresenceClientTest {
         val c = OnlinePresenceClient.configCandidates()
         assertTrue(c.any { it.startsWith("https://gh-proxy.com/") })
         assertTrue(c.any { it.contains("jsdelivr.net") })
+        assertTrue(c.all { it.contains("t=") })
     }
 
     @Test fun validatesServiceUrl() {

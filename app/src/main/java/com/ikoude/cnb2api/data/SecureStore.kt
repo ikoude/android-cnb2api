@@ -145,6 +145,12 @@ class SecureStore(context: Context) {
         return effective
     }
 
+    /** 上次成功读取到的在线统计默认地址；GitHub/镜像同时命中旧缓存时兜底。 */
+    fun loadOnlineDefaultUrl(): String = prefs.getString("onlineDefaultUrl", "") ?: ""
+    fun saveOnlineDefaultUrl(url: String) {
+        prefs.edit().putString("onlineDefaultUrl", url.trim()).apply()
+    }
+
     /** 每台安装生成一次匿名实例 ID；仅用于在线去重，不含账号/密钥/设备标识。 */
     fun onlineInstanceId(): String {
         val old = prefs.getString("onlineInstanceId", "") ?: ""

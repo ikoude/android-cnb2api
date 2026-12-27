@@ -137,7 +137,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             var active = configured.takeIf { OnlinePresenceClient.isValidServiceUrl(it) }
             var failures = 0
             while (isActive) {
-                if (active == null) active = OnlinePresenceClient.fetchDefaultServiceUrl()
+                if (active == null) active = resolveDefaultServiceUrl()
                 if (active == null) {
                     _onlineDevices.value = null
                     delay(60 * 1000L)
@@ -151,13 +151,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     failures++
                     if (failures >= 2) {
-                        val def = OnlinePresenceClient.fetchDefaultServiceUrl()
+                        val def = resolveDefaultServiceUrl()
                         if (def != null && def != active) { active = def; presenceActiveUrl = def; failures = 0 }
                     }
                 }
                 delay(60 * 1000L)
             }
         }
+    }
+
+    /** 优先读远程配置，成功后落一份本机缓存；远程全失效时用上次成功地址。 */
+    private suspend fun resolveDefaultServiceUrl(): String? {
+        val remote = OnlinePresenceClient.fetchDefaultServiceUrl()
+        if (remote != null) {
+            cnbApp.store.saveOnlineDefaultUrl(remote)
+            return remote
+        }
+        return cnbApp.store.loadOnlineDefaultUrl().trim().trimEnd('/')
+            .takeIf { OnlinePresenceClient.isValidServiceUrl(it) }
     }
 
     /**
