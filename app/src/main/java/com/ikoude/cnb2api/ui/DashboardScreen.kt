@@ -611,7 +611,6 @@ private fun AccountQuotaSummary(label: String, unit: String, b: Bucket?) {
         Text(
             "已结算 ${num1(b.used ?: 0.0)} · 冻结 ${num1(b.frozen)} · 剩余 ${num1(b.remain)} $unit",
             style = IosText.caption(), color = p.secondaryLabel, maxLines = 1,
-            modifier = Modifier.align(Alignment.End),
         )
     }
 }
