@@ -1,3 +1,16 @@
+## CNB2API Android 网关 v0.4.5
+
+### 新增
+
+- **项目级在线设备数**：App 匿名实例 ID 心跳（每 60 秒）→ Cloudflare Worker KV 统计最近 5 分钟在线设备数；仪表盘顶部新增「在线」列，未配置时显示 `—`。
+- **在线统计服务默认地址**：支持 GitHub 根目录 `online-config.json`；本地服务地址为空/非法时自动读取，GitHub 不可达时按 gh-proxy / jsDelivr 等国内源回退；配置请求带按分钟 cache-buster，按 `updatedAt` 选最新配置，成功地址本机缓存兜底。`online.ikoude.com` 自定义域名已接入。
+- 提供 Cloudflare Worker 代码 `docs/online-counter-worker.js` 与部署文档 `docs/ONLINE_COUNT.md`。
+
+### 修复
+
+- 添加账号向导：第 4 步的「分支」现在会传入 PROXY_KEY 验证和模型预览，避免误选其他分支的历史 Workspace。
+- 在线配置：修复 GitHub raw CDN 返回旧缓存时客户端仍接受的问题（按 updatedAt 取最新，cache-bust）。
+
 ## CNB2API Android 网关 v0.4.4
 
 ### 新增
