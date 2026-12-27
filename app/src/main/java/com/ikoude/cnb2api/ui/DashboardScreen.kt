@@ -713,10 +713,14 @@ private fun AccountTrendBlock(trend: TrendInfo?) {
                 )
             }
             val line = Path()
+            val area = Path()
             pts.forEachIndexed { i, _ ->
                 val pt = pointAt(i)
-                if (i == 0) line.moveTo(pt.x, pt.y) else line.lineTo(pt.x, pt.y)
+                if (i == 0) { line.moveTo(pt.x, pt.y); area.moveTo(pt.x, size.height); area.lineTo(pt.x, pt.y) }
+                else { line.lineTo(pt.x, pt.y); area.lineTo(pt.x, pt.y) }
             }
+            area.lineTo(size.width, size.height); area.close()
+            drawPath(area, p.trend.copy(alpha = 0.12f))
             drawPath(line, p.trend, style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             if (pts.size <= 24) pts.indices.forEach { i ->
                 drawCircle(p.trend, radius = 2.dp.toPx(), center = pointAt(i))
