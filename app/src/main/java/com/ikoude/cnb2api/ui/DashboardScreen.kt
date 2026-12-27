@@ -447,12 +447,7 @@ fun AccountCard(
                             if (a.belowFloor) IosBadge("保底停用", p.red)
                             else if (a.lowCredit) IosBadge("额度告急", p.orange)
                         }
-                        if (a.modelsCheckedAt <= 0L) {
-                            IosBadge("模型未探测", p.gray)
-                        } else {
-                            IosBadge("模型 ${a.availableModels.size} 个", if (a.availableModels.isEmpty()) p.gray else p.blue)
-                            if (a.defaultModel.isNotBlank()) IosBadge("默认 ${modelBase(a.defaultModel)}", p.blue)
-                        }
+                        if (a.defaultModel.isNotBlank()) IosBadge("默认 ${modelBase(a.defaultModel)}", p.blue)
                     }
                     val diagnosis = a.lastError?.takeIf { it.isNotBlank() }
                         ?: if (a.coolingUntil > System.currentTimeMillis()) "冷却中 · ${a.coolingReason}" else null
@@ -468,6 +463,7 @@ fun AccountCard(
                     HorizontalDivider(color = p.separator, thickness = 0.5.dp)
                     AccountQuotaSummary("AI credits", "cr", a.ledger?.credit)
                     AccountQuotaSummary("核时", "h", a.ledger?.coreHours)
+                    AccountModelProgress(a, vm)
                     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         val foot = buildList {
                             if (a.branch.isNotBlank()) add("分支 ${a.branch}")
@@ -555,7 +551,8 @@ internal fun AccountModelsDialog(a: AccountSnapshot, vm: MainViewModel, onDismis
     ) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                if (a.availableModels.isEmpty()) "还没有可用模型" else "可用模型 ${a.availableModels.size} 个 · 点一行选择默认",
+                if (a.modelsCheckedAt <= 0L) "还没有可用模型"
+                else "可用 ${a.availableModels.size}/${if (a.modelTotal > 0) a.modelTotal else a.availableModels.size} · 点一行选择默认",
                 style = IosText.caption(), color = p.secondaryLabel,
             )
             if (a.availableModels.isNotEmpty()) {
@@ -619,6 +616,42 @@ private fun AccountQuotaSummary(label: String, unit: String, b: Bucket?) {
 }
 
 @Composable
+private fun AccountModelProgress(a: AccountSnapshot, vm: MainViewModel) {
+    val p = LocalIos.current
+    val probeMap by vm.modelProbe.collectAsStateWithLifecycle()
+    val status = probeMap[a.identity].orEmpty()
+    val busy = status.startsWith("探测中")
+    val usable = a.availableModels.size
+    val total = if (a.modelTotal > 0) a.modelTotal else usable
+    val frac = if (total > 0) (usable.toFloat() / total).coerceIn(0f, 1f) else 0f
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("模型", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
+            Box(
+                Modifier.weight(1f).height(3.dp).clip(RoundedCornerShape(2.dp))
+                    .background(p.separator.copy(alpha = 0.4f)),
+            ) {
+                Box(
+                    Modifier.fillMaxWidth(frac).fillMaxHeight().clip(RoundedCornerShape(2.dp))
+                        .background(if (usable > 0) p.blue else p.gray),
+                )
+            }
+            Text(
+                if (a.modelsCheckedAt <= 0L) " 未探测" else " $usable/$total",
+                style = IosText.footnote(),
+                color = if (usable > 0) p.label else p.secondaryLabel,
+            )
+            Text(
+                if (busy) " 探测中…" else " 探测模型",
+                style = IosText.caption(), color = if (busy) p.gray else p.blue,
+                modifier = Modifier.clickable(enabled = !busy) { vm.probeAccountModels(a.identity) }
+                    .padding(vertical = 4.dp, horizontal = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
 private fun AccountTrendBlock(trend: TrendInfo?) {
     val p = LocalIos.current
     val unit = "cr"
@@ -640,8 +673,7 @@ private fun AccountTrendBlock(trend: TrendInfo?) {
     val mid = (maxP + minP) / 2.0
     val hi = mid + scale / 2.0
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-            .background(p.fill.copy(alpha = 0.6f)).padding(8.dp),
+        Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -660,14 +692,10 @@ private fun AccountTrendBlock(trend: TrendInfo?) {
             drawLine(p.separator.copy(alpha = 0.7f), Offset(0f, size.height),
                 Offset(size.width, size.height), strokeWidth = 0.5.dp.toPx())
             val line = Path()
-            val area = Path()
             pts.forEachIndexed { i, _ ->
                 val pt = pointAt(i)
-                if (i == 0) { line.moveTo(pt.x, pt.y); area.moveTo(pt.x, size.height); area.lineTo(pt.x, pt.y) }
-                else { line.lineTo(pt.x, pt.y); area.lineTo(pt.x, pt.y) }
+                if (i == 0) line.moveTo(pt.x, pt.y) else line.lineTo(pt.x, pt.y)
             }
-            area.lineTo(size.width, size.height); area.close()
-            drawPath(area, p.trend.copy(alpha = 0.12f))
             drawPath(line, p.trend, style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             if (pts.size <= 24) pts.indices.forEach { i ->
                 drawCircle(p.trend, radius = 2.dp.toPx(), center = pointAt(i))

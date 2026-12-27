@@ -268,4 +268,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun verifyProxyKey(token: String, repo: String, key: String): String? =
         cnb.verifyProxyKey(token, repo, key, manager.settings.port)
+
+    /** 向导最后一步：临时探测刚填的账号能用的模型（列出并逐个验证），不落库。 */
+    suspend fun probeModelsPreview(token: String, repo: String, proxyKey: String): Result<Pair<List<String>, Int>> {
+        return try {
+            val url = cnb.workspaceGatewayUrl(token, repo, manager.settings.port)
+                ?: return Result.failure(Exception("该仓库还没有工作区，请启动工作区后再探测"))
+            val listed = cnb.fetchModels(url, proxyKey)
+            if (listed.isEmpty()) return Result.failure(Exception("响应里没有模型"))
+            val usable = ArrayList<String>()
+            for (m in listed) {
+                val (ok, _) = runCatching { cnb.verifyModelChat(url, proxyKey, m) }.getOrDefault(false to "")
+                if (ok) usable.add(m)
+            }
+            Result.success(usable to listed.size)
+        } catch (e: Exception) { Result.failure(e) }
+    }
 }

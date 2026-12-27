@@ -163,6 +163,7 @@ object Backup {
                     availableModels = if (normalized.availableModels.isEmpty()) old.availableModels else normalized.availableModels,
                     defaultModel = if (normalized.defaultModel.isBlank()) old.defaultModel else normalized.defaultModel,
                     modelsCheckedAt = if (normalized.modelsCheckedAt == 0L) old.modelsCheckedAt else normalized.modelsCheckedAt,
+                    modelTotal = if (normalized.modelTotal == 0) old.modelTotal else normalized.modelTotal,
                 )
                 replaced++
             }

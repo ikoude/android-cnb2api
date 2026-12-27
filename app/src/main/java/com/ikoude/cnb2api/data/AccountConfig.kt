@@ -15,6 +15,8 @@ data class AccountConfig(
     val defaultModel: String = "",
     /** 上次探测模型的时间戳，0 表示从未探测。 */
     val modelsCheckedAt: Long = 0L,
+    /** /v1/models 返回的模型总数（可用模型 / 总数 的进度用）。 */
+    val modelTotal: Int = 0,
     /** 用量趋势采样（本地持久化，JSON 字符串；App 重启后仍可画图）。 */
     val creditSamples: String = "",
 ) {

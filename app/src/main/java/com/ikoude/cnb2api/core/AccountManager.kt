@@ -147,13 +147,14 @@ class AccountManager(private val store: SecureStore) {
 
     /** 保存某账号的模型探测结果；旧默认模型不在新列表时清空，避免留下不可用默认值。 */
     @Synchronized
-    fun updateAccountModels(identity: String, models: List<String>): Boolean {
+    fun updateAccountModels(identity: String, models: List<String>, total: Int = -1): Boolean {
         val m = monitors.firstOrNull { it.identity == identity } ?: return false
         val clean = models.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(200)
         val next = m.account.copy(
             availableModels = clean,
             defaultModel = m.account.defaultModel.takeIf { it in clean } ?: "",
             modelsCheckedAt = System.currentTimeMillis(),
+            modelTotal = if (total >= 0) total else maxOf(m.account.modelTotal, clean.size),
         )
         m.account = next
         store.saveAccounts(monitors.map { it.account })
@@ -195,7 +196,7 @@ class AccountManager(private val store: SecureStore) {
                     .getOrDefault(false to "")
                 if (ok) usable.add(model)
             }
-            updateAccountModels(identity, usable)
+            updateAccountModels(identity, usable, listed.size)
             if (usable.isEmpty()) "没有探测到可用模型" else "已找到 ${usable.size} 个可用模型"
         } catch (e: Exception) {
             "探测失败 · ${e.message ?: e.javaClass.simpleName}"

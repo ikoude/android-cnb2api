@@ -391,13 +391,15 @@ class Monitor(
     /** configure() 复用旧 Monitor 时同步「非身份」账号字段（含新模型字段），不能只改 proxyKey。 */
     fun updateAccountMeta(next: AccountConfig) {
         if (account.proxyKey != next.proxyKey || account.availableModels != next.availableModels ||
-            account.defaultModel != next.defaultModel || account.modelsCheckedAt != next.modelsCheckedAt
+            account.defaultModel != next.defaultModel || account.modelsCheckedAt != next.modelsCheckedAt ||
+            account.modelTotal != next.modelTotal
         ) {
             account = account.copy(
                 proxyKey = next.proxyKey,
                 availableModels = next.availableModels,
                 defaultModel = next.defaultModel,
                 modelsCheckedAt = next.modelsCheckedAt,
+                modelTotal = next.modelTotal,
             )
         }
     }
@@ -435,6 +437,7 @@ class Monitor(
         availableModels = account.availableModels,
         defaultModel = account.defaultModel,
         modelsCheckedAt = account.modelsCheckedAt,
+        modelTotal = account.modelTotal,
         coolingUntil = coolingUntil,
         coolingReason = coolingReason,
         notice = QuotaMath.renderNotice(

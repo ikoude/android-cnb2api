@@ -485,6 +485,17 @@ class CnbClient(private val apiBase: String = "https://api.cnb.cool") {
      * 验证 PROXY_KEY：先找到工作区网关，再用 /v1/models 试一次鉴权。
      * 返回 null 表示通过；否则是一句可直接展示的原因。
      */
+    /** 取该仓库当前工作区的网关地址（供向导里临时探测模型用）。 */
+    suspend fun workspaceGatewayUrl(token: String, repo: String, port: Int): String? {
+        val slug = com.ikoude.cnb2api.data.normalizeRepo(repo)
+        if (!slug.contains("/")) return null
+        return try {
+            val row = pickWorkspace(listWorkspaces(token, slug)) ?: return null
+            val sn = row.optString("sn", "")
+            if (sn.isBlank()) null else resolveUrl(token, slug, sn, port)
+        } catch (e: Exception) { null }
+    }
+
     suspend fun verifyProxyKey(token: String, repo: String, proxyKey: String, port: Int): String? {
         val slug = com.ikoude.cnb2api.data.normalizeRepo(repo)
         if (!slug.contains("/")) return "仓库需要 组织/仓库"

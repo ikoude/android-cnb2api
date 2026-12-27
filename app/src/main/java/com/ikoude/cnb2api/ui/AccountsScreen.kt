@@ -554,6 +554,10 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
     var scopeMissing by remember { mutableStateOf<List<String>>(emptyList()) }
     var repoScopeMissing by remember { mutableStateOf<List<String>?>(null) }
     var permBusy by remember { mutableStateOf(false) }
+    var previewModels by remember { mutableStateOf<List<String>>(emptyList()) }
+    var previewTotal by remember { mutableIntStateOf(0) }
+    var defaultModel by remember { mutableStateOf("") }
+    var modelProbeBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val total = 4
     fun finalRepo(): String = if (repo.contains("/")) repo else if (org.isNotBlank() && repo.isNotBlank()) "$org/$repo" else repo
@@ -634,8 +638,37 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
                                 style = IosText.caption(), color = p.red)
                         }
                         PermissionTable(scopeMissing, repoScopeMissing, verified = true)
-                        WizardField("PROXY_KEY", proxyKey, { proxyKey = it }, "sk-...", secure = true)
+                        WizardField("PROXY_KEY", proxyKey, {
+                            proxyKey = it; previewModels = emptyList(); previewTotal = 0; defaultModel = ""
+                        }, "sk-...", secure = true)
                         WizardField("分支", branch, { branch = it }, "留空用全局（main）")
+                        Column(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.fill).padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text("默认模型（可选）", style = IosText.caption(), color = p.secondaryLabel)
+                            Text("点「探测模型」列出该账号可用模型，点一行设为默认模型",
+                                style = IosText.caption(), color = p.secondaryLabel)
+                            IosButton(if (modelProbeBusy) "探测中…" else "探测模型", style = IosButtonStyle.TINTED,
+                                enabled = !busy && proxyKey.isNotBlank() && finalRepo().contains("/"),
+                                modifier = Modifier.fillMaxWidth()) {
+                                busy = true; modelProbeBusy = true; message = "模型探测中…"
+                                scope.launch {
+                                    vm.probeModelsPreview(token.trim(), finalRepo(), proxyKey.trim()).fold(
+                                        onSuccess = { (models, total) ->
+                                            previewModels = models; previewTotal = total
+                                            if (defaultModel !in models) defaultModel = ""
+                                            message = "已找到 ${models.size}/$total 个可用模型，可点一行设为默认"
+                                        },
+                                        onFailure = { message = "模型探测失败 · ${it.message}" },
+                                    )
+                                    busy = false; modelProbeBusy = false
+                                }
+                            }
+                            previewModels.forEach { model ->
+                                SelectRow(model, defaultModel == model) { defaultModel = model }
+                            }
+                        }
                         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(p.fill).padding(10.dp)) {
                             Text("即将添加", style = IosText.caption(), color = p.secondaryLabel)
                             Text(finalRepo(), style = IosText.body(), color = p.label)
@@ -706,6 +739,10 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
                             if (finalRepo().contains("/") && proxyKey.isNotBlank()) {
                                 val next = vm.manager.accounts() + AccountConfig(
                                     token = token.trim(), repo = finalRepo(), proxyKey = proxyKey.trim(), branch = branch.trim(),
+                                    availableModels = previewModels,
+                                    defaultModel = defaultModel.takeIf { it in previewModels } ?: "",
+                                    modelsCheckedAt = if (previewModels.isNotEmpty()) System.currentTimeMillis() else 0L,
+                                    modelTotal = previewTotal,
                                 )
                                 val id = "${com.ikoude.cnb2api.core.Monitor.fingerprint(token.trim())}@${com.ikoude.cnb2api.data.normalizeRepo(finalRepo())}"
                                 vm.saveAccounts(next)

@@ -46,6 +46,7 @@ class SecureStore(context: Context) {
                     } ?: emptyList(),
                     defaultModel = o.optString("defaultModel", "").trim(),
                     modelsCheckedAt = o.optLong("modelsCheckedAt", 0L),
+                    modelTotal = o.optInt("modelTotal", 0),
                     creditSamples = o.optString("creditSamples", ""),
                 )
             }
@@ -68,6 +69,7 @@ class SecureStore(context: Context) {
                     .put("availableModels", JSONArray(it.availableModels))
                     .put("defaultModel", it.defaultModel)
                     .put("modelsCheckedAt", it.modelsCheckedAt)
+                    .put("modelTotal", it.modelTotal)
                     .put("creditSamples", it.creditSamples),
             )
         }
