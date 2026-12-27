@@ -341,8 +341,8 @@ private fun OnlineDevicesCard(online: Int?) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("本 App 在线设备", style = IosText.body(), color = p.label)
-            Text("匿名在线统计 · 最近 5 分钟", style = IosText.caption(), color = p.secondaryLabel)
+            Text("在线设备", style = IosText.body(), color = p.label)
+            Text("全应用匿名统计 · 最近 5 分钟在线", style = IosText.caption(), color = p.secondaryLabel)
         }
         Text(online?.toString() ?: "—", style = IosText.title(), color = p.label)
     }

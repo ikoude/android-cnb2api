@@ -88,7 +88,7 @@ object UpdateChecker {
                         htmlUrl = j.optString("html_url"),
                         apkUrl = apkUrl,
                         apkSize = apkSize,
-                        notes = j.optString("body", "").take(600),
+                        notes = j.optString("body", ""),
                         source = source,
                     )
                 }

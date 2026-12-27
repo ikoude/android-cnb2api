@@ -7,6 +7,8 @@ OpenAI 兼容网关（`http://<手机IP>:41729/v1`），其它 AI 客户端只�
 > 这是独立 Android 工程，不是 DSH 插件；协议与判定口径参照插件 `lib/gateway.mjs`、
 > `lib/monitor.mjs`、`lib/quota.mjs`、`lib/models.mjs` 实现。
 
+> **当前版本 v0.4.5**：v0.4.4 新增应用内版本检查与更新（GitHub Releases，自动国内镜像）；v0.4.5 新增全应用匿名在线设备数、在线统计默认配置与国内镜像回退等。详见文末「v0.4.4 / v0.4.5 更新」。
+
 ---
 
 ## 1. 与 DSH 插件的能力对照
@@ -32,7 +34,7 @@ OpenAI 兼容网关（`http://<手机IP>:41729/v1`），其它 AI 客户端只�
 
 ```
 Base URL : http://<手机IP>:41729/v1
-API Key  : 设置页显示的访问密钥（默认 sk-cnb2api-android，建议改）
+API Key  : 设置页显示的访问密钥（首次安装随机生成，可在设置页修改）
 Model    : deepseek-v4.1-flash（或设置页里的模型清单）
 ```
 
@@ -227,3 +229,26 @@ export JAVA_HOME=<JDK17 路径>
 已知限制（沿用）：
 
 - `/health` 不鉴权；`/v1/models` 本地生成（工作区停机也能发现模型）；chunked 请求体需 `Content-Length`；留空备份口令时文件为明文（含令牌），需自行保管。
+
+
+## 12. v0.4.4 / v0.4.5 更新
+
+### 版本检测与更新
+
+- 关于页「版本更新」自动检查 GitHub Releases 最新版本（语义版本比较），GitHub 不可达时自动切换 `gh-proxy.com` / `gh-proxy.org` / `v6.gh-proxy.org` / jsDelivr 镜像。
+- 发现新版时显示完整更新说明，可 **App 内下载** `app-release.apk`（带下载进度；GitHub → 国内镜像自动回退），通过 FileProvider 调起系统安装器，并引导开启「安装未知应用」。
+- App 启动 2.5 秒后自动做一次全局更新检查：发现新版会出现 Toast + 全页面底部「发现新版本 vX · 点击查看」横幅，点击进入「关于」页更新。
+
+### 在线设备数
+
+- 全应用匿名在线统计：每台安装生成随机匿名实例 ID，每 60 秒 `POST /presence`，`GET /count` 读最近 5 分钟在线设备数；不上传账号、令牌、PROXY_KEY、IP。
+- 仪表盘顶部统计不再混入「在线」，改为独立的「在线设备 / 全应用匿名统计 · 最近 5 分钟在线」卡片（未配置显示 `—`）。
+- 默认在线统计服务地址由仓库根目录 `online-config.json` 的 `onlineCounterUrl` 提供；本地设置地址为空/非法时自动读取，GitHub raw 不可达按国内镜像回退，按 `updatedAt` 选最新配置并按分钟 cache-buster，成功地址本机缓存。
+- Cloudflare Worker 实现见 `docs/online-counter-worker.js`，部署说明见 `docs/ONLINE_COUNT.md`（Worker 绑定 KV 变量 `ONLINE`；自定义域 `online.ikoude.com` 已接入）。
+
+### 账号/模型（v0.4.4）
+
+- 添加账号向导第 4 步「默认模型（可选）」：探测模型（逐个验证）并选择默认模型。
+- 账号顶部「模型管理」：默认模型选择、重新探测模型；「更多」账号操作：编辑账号（令牌/仓库/PROXY_KEY/分支/端口）、账号详情、删除账号。
+- 账号卡展开重排：状态徽标 → 元信息徽标（分支/运行/最近检查）→ 额度（AI credits / 核时 / 用量趋势）→ 模型（默认模型 / 8/8 进度）→ 刷新 / 更多。
+- 全量探测并发执行并显示进度；修复向导分支传递、full 分支工作区识别、组织/仓库分页解析、运行时长分钟显示、趋势采样持久化等。

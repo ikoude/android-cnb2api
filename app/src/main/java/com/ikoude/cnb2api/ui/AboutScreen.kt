@@ -182,7 +182,7 @@ fun AboutScreen(@Suppress("UNUSED_PARAMETER") vm: MainViewModel) {
                 val info = updateInfo!!
                 IosRow(
                     title = "下载并安装 v${info.version}",
-                    subtitle = if (downloading) "下载中 $downloadProgress%…" else info.notes.ifBlank { info.title }.take(120),
+                    subtitle = if (downloading) "下载中 $downloadProgress%…" else "点击下载并安装（App 内下载）",
                     onClick = { doDownload() },
                     trailing = { if (!downloading) IosChevron(false) },
                     showDivider = true,
@@ -191,8 +191,14 @@ fun AboutScreen(@Suppress("UNUSED_PARAMETER") vm: MainViewModel) {
                     title = "查看发布说明",
                     onClick = { open(info.htmlUrl) },
                     trailing = { IosChevron(false) },
-                    showDivider = downloadMessage.isNotBlank(),
+                    showDivider = info.notes.isNotBlank() || downloadMessage.isNotBlank(),
                 )
+                if (info.notes.isNotBlank()) {
+                    Text("更新说明", style = IosText.caption(), color = p.secondaryLabel,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp))
+                    Text(info.notes, style = IosText.footnote(), color = p.label,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(bottom = 8.dp))
+                }
             }
             if (downloadMessage.isNotBlank()) {
                 Text(downloadMessage, style = IosText.caption(), color = p.secondaryLabel,
