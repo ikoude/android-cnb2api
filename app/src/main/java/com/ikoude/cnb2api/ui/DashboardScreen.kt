@@ -667,6 +667,12 @@ private fun AccountModelProgress(a: AccountSnapshot, vm: MainViewModel) {
     val usable = a.availableModels.size
     val total = usable
     val frac = if (total > 0) (usable.toFloat() / total).coerceIn(0f, 1f) else 0f
+    val progressMatch = Regex("""探测中\s+(\d+)\s*/\s*(\d+)""").find(status)
+    val busyFrac = progressMatch?.let {
+        val i = it.groupValues[1].toIntOrNull() ?: 0
+        val n = it.groupValues[2].toIntOrNull() ?: 0
+        if (n > 0) (i.toFloat() / n).coerceIn(0f, 1f) else 0f
+    } ?: 0f
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("默认模型", style = IosText.caption(), color = p.secondaryLabel, modifier = Modifier.width(64.dp))
@@ -675,10 +681,12 @@ private fun AccountModelProgress(a: AccountSnapshot, vm: MainViewModel) {
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             } else Text("未设置", style = IosText.caption(), color = p.tertiaryLabel, modifier = Modifier.weight(1f))
             Text(
-                if (busy) "探测中…" else if (a.modelsCheckedAt <= 0L) "未探测" else "$usable/$total",
+                if (busy) status else if (a.modelsCheckedAt <= 0L) "未探测" else "$usable/$total",
                 style = IosText.footnote(),
-                color = if (usable > 0) p.label else p.secondaryLabel,
+                color = if (busy) p.blue else if (usable > 0) p.label else p.secondaryLabel,
                 textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         Box(
@@ -686,8 +694,8 @@ private fun AccountModelProgress(a: AccountSnapshot, vm: MainViewModel) {
                 .background(p.separator.copy(alpha = 0.4f)),
         ) {
             Box(
-                Modifier.fillMaxWidth(frac).fillMaxHeight().clip(RoundedCornerShape(2.dp))
-                    .background(if (usable > 0) p.blue else p.gray),
+                Modifier.fillMaxWidth(if (busy) busyFrac else frac).fillMaxHeight().clip(RoundedCornerShape(2.dp))
+                    .background(if (busy || usable > 0) p.blue else p.gray),
             )
         }
     }
