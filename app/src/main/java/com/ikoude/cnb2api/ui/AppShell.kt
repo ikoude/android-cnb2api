@@ -156,7 +156,7 @@ fun AppShell(vm: MainViewModel) {
 
         Box(Modifier.fillMaxSize().background(p.groupedBg).statusBarsPadding()) {
             Box(
-                Modifier.fillMaxSize().haze(
+                Modifier.fillMaxSize().navigationBarsPadding().haze(
                     hazeState,
                     HazeStyle(
                         tint = if (p.isDark) Color(0x55000000) else Color(0x44FFFFFF),
@@ -193,6 +193,7 @@ fun AppShell(vm: MainViewModel) {
             if (updateInfo != null && !updateDismissed) {
                 Row(
                     Modifier.align(androidx.compose.ui.Alignment.BottomCenter).fillMaxWidth()
+                        .navigationBarsPadding()
                         .padding(start = 16.dp, end = 16.dp, bottom = 76.dp)
                         .clip(RoundedCornerShape(10.dp)).background(p.blue)
                         .clickable { if (visible.any { it.id == "about" }) currentTab = "about" }
