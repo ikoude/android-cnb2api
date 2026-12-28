@@ -154,9 +154,16 @@ class AccountManager(private val store: SecureStore) {
     fun updateAccountModels(identity: String, models: List<String>, total: Int = -1): Boolean {
         val m = monitors.firstOrNull { it.identity == identity } ?: return false
         val clean = models.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(200)
+        val oldDefault = m.account.defaultModel
+        val preferred = settings.modelList.firstOrNull { p ->
+            clean.any { it.equals(p, true) || it.startsWith(p, true) }
+        }
+        val fallback = if (preferred != null)
+            clean.firstOrNull { it.equals(preferred, true) || it.startsWith(preferred, true) } ?: clean.firstOrNull().orEmpty()
+        else clean.firstOrNull().orEmpty()
         val next = m.account.copy(
             availableModels = clean,
-            defaultModel = m.account.defaultModel.takeIf { it in clean } ?: "",
+            defaultModel = if (oldDefault in clean) oldDefault else fallback,
             modelsCheckedAt = System.currentTimeMillis(),
             modelTotal = if (total >= 0) total else maxOf(m.account.modelTotal, clean.size),
         )

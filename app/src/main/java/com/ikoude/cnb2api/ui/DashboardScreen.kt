@@ -412,6 +412,11 @@ fun AccountCard(
                     val uptime = formatUptime(a.runningSince)
                     val runText = if (uptime.isNotBlank()) " · 运行 $uptime" else ""
                     Text("${a.state.badge} · $quotaBrief$runText", style = IosText.caption(), color = p.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val modelBrief = if (a.modelsCheckedAt <= 0L) "模型未探测"
+                    else "模型 ${a.availableModels.size} 个 · 默认 ${a.defaultModel.substringBefore(" · ").ifBlank { "未设置" }}"
+                    Text(modelBrief, style = IosText.caption(),
+                        color = if (a.defaultModel.isBlank()) p.orange else p.secondaryLabel,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),

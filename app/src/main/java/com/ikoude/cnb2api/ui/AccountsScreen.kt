@@ -209,16 +209,16 @@ fun AccountsScreen(vm: MainViewModel) {
         onDismiss = { showAdd = false },
         onSaved = { id -> expandedIds = expandedIds + id },
     )
-    if (showModelManagement) ModelManagementDialog(
+    val manageAcct = modelManageId?.let { id -> s.accounts.firstOrNull { it.identity == id } }
+    if (showModelManagement && manageAcct == null) ModelManagementDialog(
         accounts = s.accounts,
         probeState = modelProbe,
         probing = batchProbing,
         progress = batchProgress,
-        onPick = { id -> showModelManagement = false; modelManageId = id },
+        onPick = { id -> modelManageId = id },
         onProbeAll = { vm.probeAllAccountModels() },
         onDismiss = { showModelManagement = false },
     )
-    val manageAcct = modelManageId?.let { id -> s.accounts.firstOrNull { it.identity == id } }
     if (manageAcct != null) AccountModelsDialog(manageAcct, vm) { modelManageId = null }
     val editAcct = editAccountId?.let { id ->
         vm.manager.accounts().firstOrNull {
@@ -255,11 +255,10 @@ private fun ModelManagementDialog(
             )
             accounts.forEach { a ->
                 val st = probeState[a.identity].orEmpty()
-                val sub = when {
-                    st.isNotBlank() -> st
-                    a.modelsCheckedAt <= 0L -> "模型未探测"
-                    else -> "模型 ${a.availableModels.size} 个 · 默认 ${a.defaultModel.substringBefore(" · ").ifBlank { "未设置" }}"
-                }
+                val def = a.defaultModel.substringBefore(" · ").ifBlank { "未设置" }
+                val base = if (a.modelsCheckedAt <= 0L) "可用 0 个 · 默认 $def"
+                else "可用 ${a.availableModels.size} 个 · 默认 $def"
+                val sub = if (st.startsWith("探测中")) "$base · $st" else base
                 IosRow(
                     title = a.label,
                     subtitle = sub,
