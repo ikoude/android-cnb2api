@@ -315,10 +315,10 @@ class Monitor(
     }
 
     /** 重启工作区：/workspace/stop → 等旧实例不再 running → /workspace/start 原分支。 */
-    suspend fun restartWorkspace(): String = startMutex.withLock { restartWorkspaceLocked() }
-
-    private suspend fun restartWorkspaceLocked(): String {
+    suspend fun restartWorkspace(): String {
         if (account.token.isBlank()) return "尚未填写 CNB 访问令牌"
+        // 锁外做 sync/quota：避免与 runSync→startIfAllowed 的 syncMutex/startMutex 形成锁序环。
+        if (workspaceId.isBlank()) sync("restart-pre")
         val q = try { quota(true) } catch (_: Exception) { null }
         if (QuotaMath.isExhausted(q)) {
             creditExhausted = true
@@ -331,8 +331,11 @@ class Monitor(
             lastError = "重启失败 · 余额低于保底线 $floor%"
             return "重启失败 · 余额低于保底线 $floor%"
         }
+        return startMutex.withLock { restartWorkspaceLocked() }
+    }
+
+    private suspend fun restartWorkspaceLocked(): String {
         try {
-            if (workspaceId.isBlank()) sync("restart-pre")
             val sn = workspaceId
             if (sn.isBlank()) return "当前没有可重启的工作区"
             cnb.stopWorkspace(account.token, sn)
@@ -473,7 +476,8 @@ class Monitor(
     fun updateAccountMeta(next: AccountConfig) {
         if (account.repo != next.repo || account.proxyKey != next.proxyKey || account.availableModels != next.availableModels ||
             account.defaultModel != next.defaultModel || account.modelsCheckedAt != next.modelsCheckedAt ||
-            account.modelTotal != next.modelTotal
+            account.modelTotal != next.modelTotal || account.creditSamples != next.creditSamples ||
+            account.runStartedAt != next.runStartedAt
         ) {
             account = account.copy(
                 repo = next.repo,
@@ -482,6 +486,8 @@ class Monitor(
                 defaultModel = next.defaultModel,
                 modelsCheckedAt = next.modelsCheckedAt,
                 modelTotal = next.modelTotal,
+                creditSamples = next.creditSamples,
+                runStartedAt = next.runStartedAt,
             )
         }
     }

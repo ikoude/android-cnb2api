@@ -67,6 +67,9 @@ import com.ikoude.cnb2api.ui.ios.LocalIos
 import com.ikoude.cnb2api.vm.MainViewModel
 import kotlinx.coroutines.launch
 
+private val MOBILE_IFACE_RE = Regex("rmnet|ccmni|pdp", RegexOption.IGNORE_CASE)
+private val MODEL_PROGRESS_RE = Regex("""探测中\s+(\d+)\s*/\s*(\d+)""")
+
 @Composable
 fun DashboardScreen(vm: MainViewModel) {
     val s by vm.snapshot.collectAsStateWithLifecycle()
@@ -96,7 +99,7 @@ fun DashboardScreen(vm: MainViewModel) {
     // 有局域网时移动数据 IPv6 收进「其它地址」，避免误导局域网用户。
     fun isMobileEntry(e: com.ikoude.cnb2api.data.GatewayAddress): Boolean =
         e.kind == "mobile" || e.detail.contains("移动数据") ||
-            Regex("rmnet|ccmni|pdp", RegexOption.IGNORE_CASE).containsMatchIn(e.detail)
+            MOBILE_IFACE_RE.containsMatchIn(e.detail)
     val localAddresses = addresses.filter { it.kind == "local" || it.family == "本机" }
     val mobileAddresses = addresses.filter { isMobileEntry(it) }
     val lanAddresses = addresses.filter {
@@ -664,7 +667,7 @@ private fun AccountModelProgress(a: AccountSnapshot, vm: MainViewModel) {
     val usable = a.availableModels.size
     val total = usable
     val frac = if (total > 0) (usable.toFloat() / total).coerceIn(0f, 1f) else 0f
-    val progressMatch = Regex("""探测中\s+(\d+)\s*/\s*(\d+)""").find(status)
+    val progressMatch = MODEL_PROGRESS_RE.find(status)
     val busyFrac = progressMatch?.let {
         val i = it.groupValues[1].toIntOrNull() ?: 0
         val n = it.groupValues[2].toIntOrNull() ?: 0

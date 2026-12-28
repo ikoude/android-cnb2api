@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -176,24 +177,26 @@ fun AccountsScreen(vm: MainViewModel) {
         if (reorderMode) {
             AccountReorderCard(vm, s.accounts)
         } else s.accounts.forEach { a ->
-            val isOpen = a.identity in expandedIds
-            AccountCard(
-                a = a,
-                vm = vm,
-                onDelete = {
-                    val next = vm.manager.accounts().filterNot { acc ->
-                        "${com.ikoude.cnb2api.core.Monitor.fingerprint(acc.token)}@${acc.normalizedRepo}" == a.identity
-                    }
-                    vm.saveAccounts(next)
-                },
-                onEdit = { editAccountId = a.identity },
-                onRestart = { vm.restartAccount(a.identity) },
-                collapsible = true,
-                expanded = isOpen,
-                onToggle = { expandedIds = if (isOpen) expandedIds - a.identity else expandedIds + a.identity },
-                onMoveUp = if (s.accounts.firstOrNull()?.identity != a.identity) ({ moveAccount(a.identity, -1) }) else null,
-                onMoveDown = if (s.accounts.lastOrNull()?.identity != a.identity) ({ moveAccount(a.identity, +1) }) else null,
-            )
+            key(a.identity) {
+                val isOpen = a.identity in expandedIds
+                AccountCard(
+                    a = a,
+                    vm = vm,
+                    onDelete = {
+                        val next = vm.manager.accounts().filterNot { acc ->
+                            "${com.ikoude.cnb2api.core.Monitor.fingerprint(acc.token)}@${acc.normalizedRepo}" == a.identity
+                        }
+                        vm.saveAccounts(next)
+                    },
+                    onEdit = { editAccountId = a.identity },
+                    onRestart = { vm.restartAccount(a.identity) },
+                    collapsible = true,
+                    expanded = isOpen,
+                    onToggle = { expandedIds = if (isOpen) expandedIds - a.identity else expandedIds + a.identity },
+                    onMoveUp = if (s.accounts.firstOrNull()?.identity != a.identity) ({ moveAccount(a.identity, -1) }) else null,
+                    onMoveDown = if (s.accounts.lastOrNull()?.identity != a.identity) ({ moveAccount(a.identity, +1) }) else null,
+                )
+            }
         }
         if (s.accounts.isEmpty()) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(p.card).padding(16.dp),

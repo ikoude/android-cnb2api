@@ -142,7 +142,8 @@ class SecureStore(context: Context) {
             .putString("backupPassword", effective.backupPassword)
             .putString("onlineCounterUrl", effective.onlineCounterUrl.trim())
             .apply()
-        return effective
+        // 回读实际生效值：branch 留空→main、端口 clamp、gatewayKey 自动生成等，避免内存与持久化不一致。
+        return loadSettings()
     }
 
     /** 上次成功读取到的在线统计默认地址；GitHub/镜像同时命中旧缓存时兜底。 */
