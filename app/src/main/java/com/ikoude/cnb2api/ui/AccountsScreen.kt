@@ -823,12 +823,15 @@ private fun AddAccountWizard(vm: MainViewModel, onDismiss: () -> Unit, onSaved: 
                         2 -> {
                             busy = true
                             scope.launch {
-                                repos = vm.probeRepos(token.trim(), org)
-                                repo = repos.firstOrNull()?.repo ?: ""
-                                branch = repos.firstOrNull()?.branch.orEmpty()
-                                scopeMissing = runCatching { vm.probeScopes(token.trim(), org) }.getOrDefault(emptyList())
-                                step = 3
-                                busy = false
+                                try {
+                                    repos = vm.probeRepos(token.trim(), org)
+                                    repo = repos.firstOrNull()?.repo ?: ""
+                                    branch = repos.firstOrNull()?.branch.orEmpty()
+                                    scopeMissing = runCatching { vm.probeScopes(token.trim(), org) }.getOrDefault(emptyList())
+                                    step = 3
+                                } catch (e: Exception) {
+                                    message = "仓库获取失败 · ${e.message ?: e.javaClass.simpleName}"
+                                } finally { busy = false }
                             }
                         }
                         3 -> step = 4

@@ -665,8 +665,7 @@ private fun AccountModelProgress(a: AccountSnapshot, vm: MainViewModel) {
     val status = probeMap[a.identity].orEmpty()
     val busy = status.startsWith("探测中")
     val usable = a.availableModels.size
-    val total = usable
-    val frac = if (total > 0) (usable.toFloat() / total).coerceIn(0f, 1f) else 0f
+    val frac = if (usable > 0) 1f else 0f
     val progressMatch = MODEL_PROGRESS_RE.find(status)
     val busyFrac = progressMatch?.let {
         val i = it.groupValues[1].toIntOrNull() ?: 0
@@ -681,7 +680,7 @@ private fun AccountModelProgress(a: AccountSnapshot, vm: MainViewModel) {
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             } else Text("未设置", style = IosText.caption(), color = p.tertiaryLabel, modifier = Modifier.weight(1f))
             Text(
-                if (busy) status else if (a.modelsCheckedAt <= 0L) "未探测" else "$usable/$total",
+                if (busy) status else if (a.modelsCheckedAt <= 0L) "未探测" else "可用 $usable 个",
                 style = IosText.footnote(),
                 color = if (busy) p.blue else if (usable > 0) p.label else p.secondaryLabel,
                 textAlign = androidx.compose.ui.text.style.TextAlign.End,

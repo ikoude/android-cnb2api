@@ -8,6 +8,7 @@ import com.ikoude.cnb2api.data.SecureStore
 import com.ikoude.cnb2api.data.num1
 import com.ikoude.cnb2api.net.ApiException
 import com.ikoude.cnb2api.net.CnbClient
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -156,11 +157,11 @@ class AccountManager(private val store: SecureStore) {
         val clean = models.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(200)
         val oldDefault = m.account.defaultModel
         val kept = clean.firstOrNull { oldDefault.isNotBlank() && it.equals(oldDefault, true) }
-        val preferred = settings.modelList.firstOrNull { p -> clean.any { it.equals(p, true) } }
-            ?: settings.modelList.firstOrNull { p -> clean.any { it.startsWith(p, true) } }
-        val fallback = if (preferred != null)
-            clean.firstOrNull { it.equals(preferred, true) || it.startsWith(preferred, true) } ?: clean.firstOrNull().orEmpty()
-        else clean.firstOrNull().orEmpty()
+        val preferredExact = settings.modelList.firstOrNull { p -> clean.any { it.equals(p, true) } }
+            ?.let { p -> clean.firstOrNull { it.equals(p, true) } }
+        val preferredPrefix = settings.modelList.firstOrNull { p -> clean.any { it.startsWith(p, true) } }
+            ?.let { p -> clean.firstOrNull { it.startsWith(p, true) } }
+        val fallback = preferredExact ?: preferredPrefix ?: clean.firstOrNull().orEmpty()
         val next = m.account.copy(
             availableModels = clean,
             defaultModel = kept ?: fallback,
@@ -195,7 +196,8 @@ class AccountManager(private val store: SecureStore) {
         val m = monitors.firstOrNull { it.identity == identity } ?: return "找不到账号"
         if (m.account.proxyKey.isBlank()) return "未配置 PROXY_KEY，无法探测模型"
         // 地址为空或当前不可达（工作区刚重启/地址漂移）先同步一次拿最新地址。
-        if (m.url.isBlank() || !m.reachable) runCatching { m.sync("model-probe") }
+        if (m.url.isBlank() || !m.reachable) try { m.sync("model-probe") }
+        catch (e: CancellationException) { throw e } catch (_: Exception) {}
         val url = m.url
         if (url.isBlank()) return "工作区地址未就绪 · 工作区可能未运行"
         return try {
@@ -208,8 +210,9 @@ class AccountManager(private val store: SecureStore) {
                     async {
                         modelProbeGate.withPermit {
                             onProgress("探测中 ${i + 1}/${listed.size} · $model")
-                            val (ok, why) = runCatching { cnb.verifyModelChat(url, m.account.proxyKey, model) }
-                                .getOrDefault(false to "验证异常")
+                            val (ok, why) = try { cnb.verifyModelChat(url, m.account.proxyKey, model) }
+                            catch (e: CancellationException) { throw e }
+                            catch (_: Exception) { false to "验证异常" }
                             Triple(model, ok, why)
                         }
                     }
@@ -232,11 +235,20 @@ class AccountManager(private val store: SecureStore) {
                 log("[${m.label}] 模型探测：候选 ${listed.size} 个，${usable.size} 个可用，${failed.size} 个验证失败：$reasonSummary")
             }
             if (usable.isEmpty()) "没有探测到可用模型" else "已找到 ${usable.size} 个可用模型"
+        } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
             log("[${m.label}] 模型探测失败：${e.message ?: e.javaClass.simpleName}")
             "模型探测失败 · 详情见日志"
         }
     }
+
+    /** 向导预览的模型验证：共用全账号的 modelProbeGate，避免预览+批量同时探测突破并发上限。 */
+    suspend fun verifyModelForPreview(url: String, proxyKey: String, model: String): Boolean =
+        modelProbeGate.withPermit {
+            try { cnb.verifyModelChat(url, proxyKey, model).first }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { false }
+        }
 
     fun all(): List<Monitor> = monitors.toList()
 

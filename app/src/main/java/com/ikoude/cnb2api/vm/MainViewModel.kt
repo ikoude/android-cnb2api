@@ -16,13 +16,12 @@ import com.ikoude.cnb2api.net.UpdateChecker
 import com.ikoude.cnb2api.net.UpdateInfo
 import com.ikoude.cnb2api.net.WebDav
 import com.ikoude.cnb2api.server.GatewayService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -385,16 +384,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val listed = cnb.fetchModels(url, proxyKey)
             if (listed.isEmpty()) return Result.failure(Exception("响应里没有模型"))
             val usable = coroutineScope {
-                val gate = Semaphore(6)
-                listed.map { m ->
-                    async {
-                        gate.withPermit {
-                            runCatching { cnb.verifyModelChat(url, proxyKey, m) }.getOrDefault(false to "").first
-                        }
-                    }
-                }.awaitAll().mapIndexedNotNull { i, ok -> if (ok) listed[i] else null }
+                listed.map { m -> async { manager.verifyModelForPreview(url, proxyKey, m) } }
+                    .awaitAll().mapIndexedNotNull { i, ok -> if (ok) listed[i] else null }
             }
             Result.success(usable to listed.size)
+        } catch (e: CancellationException) { throw e
         } catch (e: Exception) { Result.failure(e) }
     }
 }
