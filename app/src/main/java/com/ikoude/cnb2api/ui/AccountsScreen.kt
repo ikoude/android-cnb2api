@@ -88,6 +88,7 @@ fun AccountsScreen(vm: MainViewModel) {
     val s by vm.snapshot.collectAsStateWithLifecycle()
     val batchProbing by vm.batchProbing.collectAsStateWithLifecycle()
     val batchProgress by vm.batchProgress.collectAsStateWithLifecycle()
+    val modelProbe by vm.modelProbe.collectAsStateWithLifecycle()
     val focusId by vm.focusAccount.collectAsStateWithLifecycle()
     val p = LocalIos.current
     var showAdd by rememberSaveable { mutableStateOf(false) }
@@ -209,8 +210,11 @@ fun AccountsScreen(vm: MainViewModel) {
     )
     if (showModelManagement) ModelManagementDialog(
         accounts = s.accounts,
+        probeState = modelProbe,
+        probing = batchProbing,
+        progress = batchProgress,
         onPick = { id -> showModelManagement = false; modelManageId = id },
-        onProbeAll = { vm.probeAllAccountModels(); showModelManagement = false },
+        onProbeAll = { vm.probeAllAccountModels() },
         onDismiss = { showModelManagement = false },
     )
     val manageAcct = modelManageId?.let { id -> s.accounts.firstOrNull { it.identity == id } }
@@ -224,18 +228,37 @@ fun AccountsScreen(vm: MainViewModel) {
 }
 
 @Composable
-private fun ModelManagementDialog(accounts: List<AccountSnapshot>, onPick: (String) -> Unit, onProbeAll: () -> Unit, onDismiss: () -> Unit) {
+private fun ModelManagementDialog(
+    accounts: List<AccountSnapshot>,
+    probeState: Map<String, String>,
+    probing: Boolean,
+    progress: String,
+    onPick: (String) -> Unit,
+    onProbeAll: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     val p = LocalIos.current
-    IosDialog(onDismiss = onDismiss, title = "模型管理", confirmText = "探测模型", dismissText = "取消",
-        onConfirm = { onProbeAll(); onDismiss() }) {
+    IosDialog(
+        onDismiss = onDismiss, title = "模型管理",
+        confirmText = if (probing) "探测中…" else "探测模型", dismissText = "取消",
+        onConfirm = { if (!probing) onProbeAll() },
+    ) {
         Column(
             Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text("点击账号设置默认模型；「探测模型」一次探测全部账号", style = IosText.caption(), color = p.secondaryLabel)
+            Text(
+                if (probing) "正在探测 · ${progress.ifBlank { "探测中…" }}"
+                else "点击账号设置默认模型；「探测模型」一次探测全部账号",
+                style = IosText.caption(), color = p.secondaryLabel,
+            )
             accounts.forEach { a ->
-                val sub = if (a.modelsCheckedAt <= 0L) "模型未探测"
-                else "模型 ${a.availableModels.size} 个 · 默认 ${a.defaultModel.substringBefore(" · ").ifBlank { "未设置" }}"
+                val st = probeState[a.identity].orEmpty()
+                val sub = when {
+                    st.isNotBlank() -> st
+                    a.modelsCheckedAt <= 0L -> "模型未探测"
+                    else -> "模型 ${a.availableModels.size} 个 · 默认 ${a.defaultModel.substringBefore(" · ").ifBlank { "未设置" }}"
+                }
                 IosRow(
                     title = a.label,
                     subtitle = sub,
