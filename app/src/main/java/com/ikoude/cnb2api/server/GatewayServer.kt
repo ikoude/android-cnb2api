@@ -736,7 +736,9 @@ class GatewayServer(
         if (key.isBlank()) return ""
         val peer = try { session.remoteIpAddress ?: "" } catch (e: Exception) { "" }
         val remoteLoop = peer == "127.0.0.1" || peer == "::1" || peer == "::ffff:127.0.0.1"
-        val host = header(session, "host").orEmpty().substringBefore(":").trim('[', ']')
+        val rawHost = header(session, "host").orEmpty().trim()
+        val host = if (rawHost.startsWith("[")) rawHost.substringAfter("[").substringBefore("]")
+        else rawHost.substringBefore(":")
         val hostLoop = host == "127.0.0.1" || host == "::1" || host.equals("localhost", true)
         return if (remoteLoop && hostLoop) key else key.take(6) + "…"
     }

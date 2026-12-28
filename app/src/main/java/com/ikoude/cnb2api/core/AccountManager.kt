@@ -155,15 +155,15 @@ class AccountManager(private val store: SecureStore) {
         val m = monitors.firstOrNull { it.identity == identity } ?: return false
         val clean = models.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(200)
         val oldDefault = m.account.defaultModel
-        val preferred = settings.modelList.firstOrNull { p ->
-            clean.any { it.equals(p, true) || it.startsWith(p, true) }
-        }
+        val kept = clean.firstOrNull { oldDefault.isNotBlank() && it.equals(oldDefault, true) }
+        val preferred = settings.modelList.firstOrNull { p -> clean.any { it.equals(p, true) } }
+            ?: settings.modelList.firstOrNull { p -> clean.any { it.startsWith(p, true) } }
         val fallback = if (preferred != null)
             clean.firstOrNull { it.equals(preferred, true) || it.startsWith(preferred, true) } ?: clean.firstOrNull().orEmpty()
         else clean.firstOrNull().orEmpty()
         val next = m.account.copy(
             availableModels = clean,
-            defaultModel = if (oldDefault in clean) oldDefault else fallback,
+            defaultModel = kept ?: fallback,
             modelsCheckedAt = System.currentTimeMillis(),
             modelTotal = if (total >= 0) total else maxOf(m.account.modelTotal, clean.size),
         )
@@ -382,7 +382,10 @@ class AccountManager(private val store: SecureStore) {
                 }
                 // 工作区
                 try {
-                    val row = cnb.pickWorkspace(cnb.listWorkspaces(m.account.token, m.account.normalizedRepo))
+                    val row = cnb.pickWorkspace(
+                        cnb.listWorkspaces(m.account.token, m.account.normalizedRepo),
+                        m.account.branch.ifBlank { settings.branch },
+                    )
                     val lc = cnb.lifecycleOf(row)
                     val text = when (lc) {
                         com.ikoude.cnb2api.data.Lifecycle.RUNNING -> "运行中"

@@ -43,6 +43,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 按账号 identity 存「探测模型」的瞬时状态/提示。 */
     private val _modelProbe = MutableStateFlow<Map<String, String>>(emptyMap())
     val modelProbe: StateFlow<Map<String, String>> = _modelProbe.asStateFlow()
+    private val modelProbeInFlight: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     private val _batchProbing = MutableStateFlow(false)
     val batchProbing: StateFlow<Boolean> = _batchProbing.asStateFlow()
     private val _batchProgress = MutableStateFlow("")
@@ -321,15 +322,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun probeRepoScopes(token: String, repo: String): List<String>? = cnb.probeRepoScopes(token, repo)
 
     fun probeAccountModels(identity: String) {
-        val cur = _modelProbe.value[identity].orEmpty()
-        if (cur.startsWith("探测中")) return
+        if (!modelProbeInFlight.add(identity)) return
         _modelProbe.value = _modelProbe.value + (identity to "探测中…")
         viewModelScope.launch {
-            val msg = manager.probeAccountModels(identity) { p ->
-                _modelProbe.value = _modelProbe.value + (identity to p)
-            }
-            _modelProbe.value = _modelProbe.value + (identity to msg)
-            notify(msg)
+            try {
+                val msg = manager.probeAccountModels(identity) { p ->
+                    _modelProbe.value = _modelProbe.value + (identity to p)
+                }
+                _modelProbe.value = _modelProbe.value + (identity to msg)
+                notify(msg)
+            } finally { modelProbeInFlight.remove(identity) }
         }
     }
 
@@ -341,7 +343,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** 模型管理弹窗的「探测模型」：并发探测全部账号的模型，并显示进度。 */
     fun probeAllAccountModels() {
         if (_batchProbing.value) return
-        val ids = manager.all().map { it.identity }
+        val ids = manager.all().map { it.identity }.filter { modelProbeInFlight.add(it) }
         if (ids.isEmpty()) return
         _batchProbing.value = true
         viewModelScope.launch {
@@ -365,6 +367,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 notify("探测失败 · ${e.message ?: e.javaClass.simpleName}")
             } finally {
+                ids.forEach { modelProbeInFlight.remove(it) }
                 _batchProbing.value = false
                 _batchProgress.value = ""
             }

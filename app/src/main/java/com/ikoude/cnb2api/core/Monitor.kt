@@ -219,7 +219,7 @@ class Monitor(
         starting = false
     }
 
-    /** 只认明确的“启动时间”字段；create_time 是工作区创建时间，不能当运行时长。 */
+    /** 优先明确 start_time 字段；平台没有时退回 create_time 近似（CNB 现无 start_time）。 */
     private fun parseStartTime(row: org.json.JSONObject): Long {
         for (key in listOf("start_time", "startTime", "started_at", "startedAt", "last_start_time", "lastStartedAt", "create_time", "createTime")) {
             val raw = row.opt(key) ?: continue
@@ -315,8 +315,22 @@ class Monitor(
     }
 
     /** 重启工作区：/workspace/stop → 等旧实例不再 running → /workspace/start 原分支。 */
-    suspend fun restartWorkspace(): String {
+    suspend fun restartWorkspace(): String = startMutex.withLock { restartWorkspaceLocked() }
+
+    private suspend fun restartWorkspaceLocked(): String {
         if (account.token.isBlank()) return "尚未填写 CNB 访问令牌"
+        val q = try { quota(true) } catch (_: Exception) { null }
+        if (QuotaMath.isExhausted(q)) {
+            creditExhausted = true
+            lastError = "重启失败 · AI credits 已用尽"
+            return "重启失败 · AI credits 已用尽"
+        }
+        val floor = settings().creditFloorPercent
+        val ratio = q?.credit?.remainPercent
+        if (floor > 0 && ratio != null && ratio < floor) {
+            lastError = "重启失败 · 余额低于保底线 $floor%"
+            return "重启失败 · 余额低于保底线 $floor%"
+        }
         try {
             if (workspaceId.isBlank()) sync("restart-pre")
             val sn = workspaceId

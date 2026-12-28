@@ -403,7 +403,7 @@ fun SettingsScreen(vm: MainViewModel) {
             IosFieldRow("模型清单", models, { models = it; autosave() }, "逗号分隔", showDivider = false)
         }
 
-        IosSection(header = "在线统计", footer = "填写已部署的 Worker 根地址；App 用匿名实例 ID 每 60 秒心跳一次，服务端按最近 5 分钟去重。留空关闭。") {
+        IosSection(header = "在线统计", footer = "填写已部署的 Worker 根地址；App 用匿名实例 ID 每 60 秒心跳一次，服务端按最近 5 分钟去重。留空时自动读取默认配置。") {
             IosFieldRow("服务地址", onlineCounterUrl, { onlineCounterUrl = it; autosave() },
                 "https://online.example.workers.dev", keyboardType = KeyboardType.Uri, showDivider = false)
         }
