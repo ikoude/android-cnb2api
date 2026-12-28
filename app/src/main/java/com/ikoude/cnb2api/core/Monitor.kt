@@ -18,6 +18,8 @@ import java.security.MessageDigest
 private const val QUOTA_TTL = 60_000L
 private const val HEALTH_TTL = 15_000L
 private const val START_COOLDOWN = 60_000L
+// 提交启动后平台进入 running 可能 30–90s；期间 /workspace/list 仍可能返回旧 closed。
+private const val STARTING_GRACE = 180_000L
 
 /** 一个账号一个实例：查明工作区事实、限流地查额度、按闸门启动。 */
 class Monitor(
@@ -128,6 +130,11 @@ class Monitor(
             }
 
             if (row == null) {
+                // 已提交创建、平台尚未生成工作区记录：保持“启动中”，不要 clearWorkspace 清掉 starting。
+                if (starting && System.currentTimeMillis() - lastStartAt < STARTING_GRACE) {
+                    lastError = "已提交启动 · 等待工作区就绪"
+                    return
+                }
                 clearWorkspace()
                 broken = !cnb.repoExists(account.token, account.normalizedRepo)
                 if (broken) {
@@ -158,6 +165,12 @@ class Monitor(
             if (lifecycle != Lifecycle.RUNNING) {
                 url = ""
                 reachable = false
+                // 刚提交启动，CNB /workspace/list 可能仍返回旧的 closed 直到真正 running：
+                // 这段窗口里保持“启动中”，且绝不再提交一次启动。
+                if (starting && System.currentTimeMillis() - lastStartAt < STARTING_GRACE) {
+                    lastError = "已提交启动 · 等待工作区就绪"
+                    return
+                }
                 starting = false
                 lastError = "工作区已停止"
                 if (autoStart) {
