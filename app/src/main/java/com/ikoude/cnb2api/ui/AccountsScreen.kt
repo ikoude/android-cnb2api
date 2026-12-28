@@ -90,7 +90,6 @@ fun AccountsScreen(vm: MainViewModel) {
     val batchProbing by vm.batchProbing.collectAsStateWithLifecycle()
     val batchProgress by vm.batchProgress.collectAsStateWithLifecycle()
     val modelProbe by vm.modelProbe.collectAsStateWithLifecycle()
-    val focusId by vm.focusAccount.collectAsStateWithLifecycle()
     val p = LocalIos.current
     var showAdd by rememberSaveable { mutableStateOf(false) }
     var expandedIds by rememberSaveable { mutableStateOf(emptyList<String>()) }
@@ -98,13 +97,6 @@ fun AccountsScreen(vm: MainViewModel) {
     var showModelManagement by rememberSaveable { mutableStateOf(false) }
     var modelManageId by rememberSaveable { mutableStateOf<String?>(null) }
     var editAccountId by rememberSaveable { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(focusId) {
-        if (focusId != null) {
-            expandedIds = expandedIds + focusId!!
-            vm.consumeFocusAccount()
-        }
-    }
 
     Column(
         Modifier.fillMaxSize().background(p.groupedBg).verticalScroll(rememberScrollState())

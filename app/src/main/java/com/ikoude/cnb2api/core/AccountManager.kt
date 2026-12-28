@@ -225,7 +225,8 @@ class AccountManager(private val store: SecureStore) {
                 .sortedByDescending { it.value }.take(3)
                 .joinToString("；") { "${it.value} 个 ${it.key.take(80)}" }
             if (usable.isEmpty() && m.account.availableModels.isNotEmpty()) {
-                // 网络抖动/工作区异常时全失败，不应把上次确认可用的模型清空。
+                // 网络抖动/工作区异常时全失败，不应把上次确认可用的模型清空；只刷新检查时间。
+                updateAccountModels(identity, m.account.availableModels, listed.size)
                 log("[${m.label}] 模型探测：本轮 ${listed.size} 个候选全失败，保留上次 ${m.account.availableModels.size} 个可用模型 · $reasonSummary")
             } else {
                 updateAccountModels(identity, usable, listed.size)

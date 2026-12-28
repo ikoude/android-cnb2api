@@ -61,15 +61,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _onlineDevices = MutableStateFlow<Int?>(null)
     private val _updateInfo = MutableStateFlow<UpdateInfo?>(null)
     val updateInfo: StateFlow<UpdateInfo?> = _updateInfo.asStateFlow()
-    private val _updateMessage = MutableStateFlow("")
-    val updateMessage: StateFlow<String> = _updateMessage.asStateFlow()
-    private val _updateChecking = MutableStateFlow(false)
-    val updateChecking: StateFlow<Boolean> = _updateChecking.asStateFlow()
     private val _updateDismissed = MutableStateFlow(false)
     val updateDismissed: StateFlow<Boolean> = _updateDismissed.asStateFlow()
+    private val _updateChecking = MutableStateFlow(false)
     private var presenceJob: Job? = null
     private var presenceConfiguredUrl = ""
-    private var presenceActiveUrl = ""
 
     /** 主题即时预览：设置页选择外观/主题色时先套用，保存后再落盘。 */
     private val _themeOverride = MutableStateFlow<Pair<String, String>?>(null)
@@ -91,7 +87,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         startOnlinePresence(_settings.value.onlineCounterUrl)
-        viewModelScope.launch { delay(2500); checkForUpdate(false) }
+        viewModelScope.launch { delay(2500); checkForUpdate() }
         // 快照含网卡枚举等系统调用，放到后台线程计算；StateFlow 赋值线程安全，采集回到主线程。
         viewModelScope.launch(Dispatchers.Default) {
             while (isActive) {
@@ -106,33 +102,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun previewTabs(order: String, hidden: String) { _tabsOverride.value = order to hidden }
 
-    /** 仪表盘点击账号行：跳到账号页并展开对应卡片。 */
-    private val _focusAccount = MutableStateFlow<String?>(null)
-    val focusAccount: StateFlow<String?> = _focusAccount.asStateFlow()
-    fun focusAccount(id: String) { _focusAccount.value = id }
-    fun consumeFocusAccount() { _focusAccount.value = null }
 
     fun notify(text: String) { _notice.value = text }
     fun clearNotice() { _notice.value = "" }
 
-    /** 启动时/手动检查 GitHub Release；发现新版全局横幅 + Toast 提示，避免用户不知情。 */
-    fun checkForUpdate(manual: Boolean = false) {
+    /** 启动时检查 GitHub Release；发现新版显示全局横幅。 */
+    fun checkForUpdate() {
         if (_updateChecking.value) return
         _updateChecking.value = true
-        _updateMessage.value = "正在检查更新…"
         viewModelScope.launch {
             try {
                 val info = UpdateChecker.fetchLatest()
                 val cur = appVersionName()
                 if (UpdateChecker.isNewer(info.version, cur)) {
                     _updateInfo.value = info
-                    _updateMessage.value = "发现新版本 v${info.version}（来源：${info.source}）"
                 } else {
                     _updateInfo.value = null
-                    _updateMessage.value = "已是最新版本（v$cur）"
                 }
             } catch (e: Exception) {
-                _updateMessage.value = "检查更新失败 · ${e.message ?: e.javaClass.simpleName}"
+                // 检查失败不改已有横幅；下次启动再试。
             } finally { _updateChecking.value = false }
         }
     }
@@ -174,7 +162,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (configured == presenceConfiguredUrl && presenceJob?.isActive == true) return
         presenceConfiguredUrl = configured
         presenceJob?.cancel()
-        presenceActiveUrl = ""
         _onlineDevices.value = null
         presenceJob = viewModelScope.launch(Dispatchers.IO) {
             val id = cnbApp.store.onlineInstanceId()
@@ -187,7 +174,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     delay(60 * 1000L)
                     continue
                 }
-                presenceActiveUrl = active
                 val n = OnlinePresenceClient.beat(active, id, "")
                 if (n != null) {
                     _onlineDevices.value = n
@@ -196,7 +182,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     failures++
                     if (failures >= 2) {
                         val def = resolveDefaultServiceUrl()
-                        if (def != null && def != active) { active = def; presenceActiveUrl = def; failures = 0 }
+                        if (def != null && def != active) { active = def; failures = 0 }
                     }
                 }
                 delay(60 * 1000L)

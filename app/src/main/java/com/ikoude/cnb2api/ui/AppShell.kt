@@ -59,7 +59,6 @@ fun AppShell(vm: MainViewModel) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val themeOverride by vm.themeOverride.collectAsStateWithLifecycle()
     val tabsOverride by vm.tabsOverride.collectAsStateWithLifecycle()
-    val focusId by vm.focusAccount.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val view = LocalView.current
     val focusManager = LocalFocusManager.current
@@ -122,13 +121,6 @@ fun AppShell(vm: MainViewModel) {
         focusManager.clearFocus(force = true)
         (view.context as? Activity)?.window?.let { window ->
             WindowCompat.getInsetsController(window, view).hide(WindowInsetsCompat.Type.ime())
-        }
-    }
-
-    LaunchedEffect(focusId) {
-        if (focusId != null) {
-            // 不在这里消费：等账号页进入组合后自己展开并消费，避免事件丢失。
-            currentTab = "accounts"
         }
     }
 
