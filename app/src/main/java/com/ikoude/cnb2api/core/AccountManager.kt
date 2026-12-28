@@ -187,7 +187,8 @@ class AccountManager(private val store: SecureStore) {
     suspend fun probeAccountModels(identity: String, onProgress: (String) -> Unit = {}): String {
         val m = monitors.firstOrNull { it.identity == identity } ?: return "找不到账号"
         if (m.account.proxyKey.isBlank()) return "未配置 PROXY_KEY，无法探测模型"
-        if (m.url.isBlank()) runCatching { m.sync("model-probe") }
+        // 地址为空或当前不可达（工作区刚重启/地址漂移）先同步一次拿最新地址。
+        if (m.url.isBlank() || !m.reachable) runCatching { m.sync("model-probe") }
         val url = m.url
         if (url.isBlank()) return "工作区地址未就绪 · 工作区可能未运行"
         return try {
@@ -213,11 +214,13 @@ class AccountManager(private val store: SecureStore) {
                 .sortedByDescending { it.value }.take(3)
                 .joinToString("；") { "${it.value} 个 ${it.key.take(80)}" }
             updateAccountModels(identity, usable, listed.size)
-            val base = if (usable.isEmpty()) "没有探测到可用模型" else "已找到 ${usable.size} 个可用模型"
-            if (failed.isEmpty()) base
-            else "$base · 候选 ${listed.size} 个 · ${failed.size} 个验证失败：$reasonSummary"
+            if (failed.isNotEmpty()) {
+                log("[${m.label}] 模型探测：候选 ${listed.size} 个，${usable.size} 个可用，${failed.size} 个验证失败：$reasonSummary")
+            }
+            if (usable.isEmpty()) "没有探测到可用模型" else "已找到 ${usable.size} 个可用模型"
         } catch (e: Exception) {
-            "探测失败 · ${e.message ?: e.javaClass.simpleName}"
+            log("[${m.label}] 模型探测失败：${e.message ?: e.javaClass.simpleName}")
+            "模型探测失败 · 详情见日志"
         }
     }
 
@@ -318,11 +321,6 @@ class AccountManager(private val store: SecureStore) {
 
     fun refreshAll() {
         scope.launch { monitors.forEach { it.sync("probe") } }
-    }
-
-    /** 刷新全部账号并等待每个 sync 完成（供「刷新+探测模型」串起来用）。 */
-    suspend fun refreshAllAndWait() = coroutineScope {
-        monitors.toList().map { async { it.sync("probe") } }.awaitAll()
     }
 
     /** 连接自检：逐账号主动探测，返回可直接给界面展示的结果。 */

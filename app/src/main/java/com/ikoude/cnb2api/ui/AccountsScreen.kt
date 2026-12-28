@@ -111,7 +111,7 @@ fun AccountsScreen(vm: MainViewModel) {
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IosLargeTitle("账号", modifier = Modifier.weight(1f))
-            IosIconButton(R.drawable.ic_refresh, "刷新并探测模型", onClick = { vm.refreshAndProbeAll() })
+            IosIconButton(R.drawable.ic_refresh, "刷新全部", onClick = { vm.refreshAll() })
             Spacer(Modifier.width(8.dp))
             IosIconButton(R.drawable.ic_add, "添加账号", onClick = { showAdd = true })
         }
@@ -210,6 +210,7 @@ fun AccountsScreen(vm: MainViewModel) {
     if (showModelManagement) ModelManagementDialog(
         accounts = s.accounts,
         onPick = { id -> showModelManagement = false; modelManageId = id },
+        onProbeAll = { vm.probeAllAccountModels(); showModelManagement = false },
         onDismiss = { showModelManagement = false },
     )
     val manageAcct = modelManageId?.let { id -> s.accounts.firstOrNull { it.identity == id } }
@@ -223,14 +224,15 @@ fun AccountsScreen(vm: MainViewModel) {
 }
 
 @Composable
-private fun ModelManagementDialog(accounts: List<AccountSnapshot>, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+private fun ModelManagementDialog(accounts: List<AccountSnapshot>, onPick: (String) -> Unit, onProbeAll: () -> Unit, onDismiss: () -> Unit) {
     val p = LocalIos.current
-    IosDialog(onDismiss = onDismiss, title = "模型管理", confirmText = "关闭", dismissText = "", onConfirm = onDismiss) {
+    IosDialog(onDismiss = onDismiss, title = "模型管理", confirmText = "探测模型", dismissText = "取消",
+        onConfirm = { onProbeAll(); onDismiss() }) {
         Column(
             Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text("点击账号可设置默认模型 / 探测模型", style = IosText.caption(), color = p.secondaryLabel)
+            Text("点击账号设置默认模型；「探测模型」一次探测全部账号", style = IosText.caption(), color = p.secondaryLabel)
             accounts.forEach { a ->
                 val sub = if (a.modelsCheckedAt <= 0L) "模型未探测"
                 else "模型 ${a.availableModels.size} 个 · 默认 ${a.defaultModel.substringBefore(" · ").ifBlank { "未设置" }}"

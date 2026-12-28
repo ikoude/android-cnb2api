@@ -329,19 +329,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         else notify("该模型不在此账号的可用模型里")
     }
 
-    /**
-     * 顶部刷新按钮：先刷新所有账号（等工作区状态同步完），再并发探测所有账号的模型。
-     * 通过 _batchProgress 给顶部显示步骤进度。
-     */
-    fun refreshAndProbeAll() {
+    /** 模型管理弹窗的「探测模型」：并发探测全部账号的模型，并显示进度。 */
+    fun probeAllAccountModels() {
         if (_batchProbing.value) return
         val ids = manager.all().map { it.identity }
         if (ids.isEmpty()) return
         _batchProbing.value = true
         viewModelScope.launch {
             try {
-                _batchProgress.value = "刷新账号中…"
-                try { manager.refreshAllAndWait() } catch (_: Exception) { }
                 val total = ids.size
                 val done = java.util.concurrent.atomic.AtomicInteger(0)
                 _batchProgress.value = "探测模型 0/$total…"
@@ -357,9 +352,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }.awaitAll()
                 val withModels = messages.count { it.startsWith("已找到") }
-                notify("刷新并探测完成 · $withModels/${ids.size} 个账号有可用模型")
+                notify("探测完成 · $withModels/${ids.size} 个账号有可用模型")
             } catch (e: Exception) {
-                notify("刷新并探测失败 · ${e.message ?: e.javaClass.simpleName}")
+                notify("探测失败 · ${e.message ?: e.javaClass.simpleName}")
             } finally {
                 _batchProbing.value = false
                 _batchProgress.value = ""
