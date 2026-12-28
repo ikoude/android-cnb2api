@@ -316,7 +316,7 @@ class AccountManager(private val store: SecureStore) {
 
     fun restartAccount(identity: String) {
         val m = monitors.firstOrNull { it.identity == identity } ?: return
-        scope.launch { m.restartWorkspace() }
+        scope.launch { log("[${m.label}] ${m.restartWorkspace()}") }
     }
 
     fun refreshAccount(identity: String) {

@@ -496,7 +496,7 @@ private fun PermissionTable(scopeMissing: List<String>, repoScopeMissing: List<S
             }
             Text((if (row.required) "必需 · " else "可选 · ") + row.desc, style = IosText.caption(), color = p.secondaryLabel)
         }
-        Text("不需要：repo-cnb-history:r、account-engage:rw；repo-basic-info:r 可选（仅判断仓库是否存在）",
+        Text("不需要：repo-cnb-history:r；重启工作区需要 account-engage:rw；repo-basic-info:r 可选（仅判断仓库是否存在）",
             style = IosText.caption(), color = p.tertiaryLabel)
     }
 }

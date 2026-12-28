@@ -322,15 +322,23 @@ class Monitor(
             if (sn.isBlank()) return "当前没有可重启的工作区"
             cnb.stopWorkspace(account.token, sn)
             log("[$label] 已提交停止工作区，等待关闭…")
+            // 进入“启动中”保护窗口：防后台巡检把旧 closed 当停止并重复 startIfAllowed。
+            starting = true
+            lastStartAt = System.currentTimeMillis()
+            lastError = "正在重启工作区…"
             val deadline = System.currentTimeMillis() + 60_000
             var closed = false
             while (System.currentTimeMillis() < deadline) {
                 delay(2_000)
                 val rows = cnb.listWorkspaces(account.token, account.normalizedRepo)
-                val row = cnb.pickWorkspace(rows, startBranch)
-                if (cnb.lifecycleOf(row) != Lifecycle.RUNNING) { closed = true; break }
+                val old = rows.firstOrNull { it.optString("sn", "") == sn }
+                if (old == null || old.optString("status", "") != "running") { closed = true; break }
             }
-            if (!closed) return "重启超时 · 工作区还没有停下来，稍后刷新再试"
+            if (!closed) {
+                lastError = "重启超时 · 工作区还没有停下来，稍后刷新再试"
+                log("[$label] $lastError")
+                return lastError ?: "重启超时"
+            }
             cnb.startWorkspace(account.token, account.normalizedRepo, startBranch)
             lastStartAt = System.currentTimeMillis()
             starting = true
