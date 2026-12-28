@@ -348,7 +348,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }.awaitAll()
                 val withModels = messages.count { it.startsWith("已找到") }
-                notify("探测完成 · $withModels/${ids.size} 个账号有可用模型")
+                notify("探测完成 · 本次 ${ids.size} 个账号，$withModels 个有可用模型")
             } catch (e: Exception) {
                 notify("探测失败 · ${e.message ?: e.javaClass.simpleName}")
             } finally {

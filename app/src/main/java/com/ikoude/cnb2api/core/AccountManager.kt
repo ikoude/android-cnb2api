@@ -106,7 +106,7 @@ class AccountManager(private val store: SecureStore) {
     }
 
     @Synchronized
-    fun persistCreditSamples(identity: String) {
+    fun persistCreditSamples() {
         store.saveAccounts(monitors.map { it.account })
     }
 
@@ -125,7 +125,7 @@ class AccountManager(private val store: SecureStore) {
                 old.updateAccountMeta(acc)
                 nextMonitors.add(old)
             } else {
-                nextMonitors.add(Monitor(acc, cnb, { settings }, ::log, ::persistRunStarted, ::persistCreditSamples))
+                nextMonitors.add(Monitor(acc, cnb, { settings }, ::log, ::persistRunStarted, { persistCreditSamples() }))
             }
         }
         // 整体替换 volatile 引用，读线程要么看到旧的完整列表，要么看到新的完整列表。
@@ -150,7 +150,7 @@ class AccountManager(private val store: SecureStore) {
 
     fun accounts(): List<AccountConfig> = monitors.map { it.account }
 
-    /** 保存某账号的模型探测结果；旧默认模型不在新列表时清空，避免留下不可用默认值。 */
+    /** 保存某账号的模型探测结果；旧默认模型不在新列表时选设置的匹配模型或第一个可用模型兜底。 */
     @Synchronized
     fun updateAccountModels(identity: String, models: List<String>, total: Int = -1): Boolean {
         val m = monitors.firstOrNull { it.identity == identity } ?: return false
