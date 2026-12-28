@@ -586,49 +586,37 @@ private fun modelBase(id: String): String = id.substringBefore(" · ").trim().if
 private fun modelRate(id: String): String = if (" · " in id) id.substringAfter(" · ").trim() else ""
 
 @Composable
-internal fun AccountModelsDialog(a: AccountSnapshot, vm: MainViewModel, onDismiss: () -> Unit) {
+internal fun AccountModelsContent(a: AccountSnapshot, vm: MainViewModel, draft: String, onDraft: (String) -> Unit) {
     val p = LocalIos.current
     val probeMap by vm.modelProbe.collectAsStateWithLifecycle()
     val status = probeMap[a.identity].orEmpty()
     val busy = status.startsWith("探测中")
-    var draft by remember(a.identity, a.defaultModel) { mutableStateOf(a.defaultModel) }
-    IosDialog(
-        onDismiss = onDismiss,
-        title = "模型设置",
-        confirmText = "保存",
-        dismissText = "取消",
-        onConfirm = {
-            if (draft != a.defaultModel) vm.setAccountDefaultModel(a.identity, draft)
-            onDismiss()
-        },
-    ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                if (a.modelsCheckedAt <= 0L) "还没有可用模型"
-                else "可用 ${a.availableModels.size} 个 · 点一行选择默认",
-                style = IosText.caption(), color = p.secondaryLabel,
-            )
-            if (a.availableModels.isNotEmpty()) {
-                Column(
-                    Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    a.availableModels.forEach { model ->
-                        val selected = model == draft
-                        IosRow(
-                            title = modelBase(model),
-                            subtitle = modelRate(model).ifBlank { null },
-                            leading = { Text(if (selected) "●" else "○", color = if (selected) p.blue else p.tertiaryLabel) },
-                            onClick = { draft = model },
-                        )
-                    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            if (a.modelsCheckedAt <= 0L) "还没有可用模型"
+            else "可用 ${a.availableModels.size} 个 · 点一行选择默认",
+            style = IosText.caption(), color = p.secondaryLabel,
+        )
+        if (a.availableModels.isNotEmpty()) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 300.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                a.availableModels.forEach { model ->
+                    val selected = model == draft
+                    IosRow(
+                        title = modelBase(model),
+                        subtitle = modelRate(model).ifBlank { null },
+                        leading = { Text(if (selected) "●" else "○", color = if (selected) p.blue else p.tertiaryLabel) },
+                        onClick = { onDraft(model) },
+                    )
                 }
             }
-            IosButton(if (busy) "探测中…" else "探测模型", style = IosButtonStyle.TINTED,
-                enabled = !busy, modifier = Modifier.fillMaxWidth()) { vm.probeAccountModels(a.identity) }
-            Text("探测会逐个验证模型，可能消耗少量额度", style = IosText.caption(), color = p.tertiaryLabel)
-            if (status.isNotBlank()) Text(status, style = IosText.caption(), color = p.secondaryLabel)
         }
+        IosButton(if (busy) "探测中…" else "探测模型", style = IosButtonStyle.TINTED,
+            enabled = !busy, modifier = Modifier.fillMaxWidth()) { vm.probeAccountModels(a.identity) }
+        Text("探测会逐个验证模型，可能消耗少量额度", style = IosText.caption(), color = p.tertiaryLabel)
+        if (status.isNotBlank()) Text(status, style = IosText.caption(), color = p.secondaryLabel)
     }
 }
 

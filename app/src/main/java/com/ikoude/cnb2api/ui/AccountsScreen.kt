@@ -209,17 +209,18 @@ fun AccountsScreen(vm: MainViewModel) {
         onDismiss = { showAdd = false },
         onSaved = { id -> expandedIds = expandedIds + id },
     )
-    val manageAcct = modelManageId?.let { id -> s.accounts.firstOrNull { it.identity == id } }
-    if (showModelManagement && manageAcct == null) ModelManagementDialog(
+    if (showModelManagement) ModelManagementFlowDialog(
         accounts = s.accounts,
         probeState = modelProbe,
         probing = batchProbing,
         progress = batchProgress,
+        selectedId = modelManageId,
         onPick = { id -> modelManageId = id },
+        onBack = { modelManageId = null },
         onProbeAll = { vm.probeAllAccountModels() },
-        onDismiss = { showModelManagement = false },
+        onDismiss = { showModelManagement = false; modelManageId = null },
+        vm = vm,
     )
-    if (manageAcct != null) AccountModelsDialog(manageAcct, vm) { modelManageId = null }
     val editAcct = editAccountId?.let { id ->
         vm.manager.accounts().firstOrNull {
             "${com.ikoude.cnb2api.core.Monitor.fingerprint(it.token)}@${it.normalizedRepo}" == id
@@ -229,42 +230,59 @@ fun AccountsScreen(vm: MainViewModel) {
 }
 
 @Composable
-private fun ModelManagementDialog(
+private fun ModelManagementFlowDialog(
     accounts: List<AccountSnapshot>,
     probeState: Map<String, String>,
     probing: Boolean,
     progress: String,
+    selectedId: String?,
     onPick: (String) -> Unit,
+    onBack: () -> Unit,
     onProbeAll: () -> Unit,
     onDismiss: () -> Unit,
+    vm: MainViewModel,
 ) {
     val p = LocalIos.current
+    val selected = selectedId?.let { id -> accounts.firstOrNull { it.identity == id } }
+    val sub = selected != null
+    var draft by remember(selectedId, selected?.defaultModel) { mutableStateOf(selected?.defaultModel ?: "") }
     IosDialog(
-        onDismiss = onDismiss, title = "模型管理",
-        confirmText = if (probing) "探测中…" else "探测模型", dismissText = "取消",
-        onConfirm = { if (!probing) onProbeAll() },
+        onDismiss = if (sub) onBack else onDismiss,
+        title = if (sub) "模型设置" else "模型管理",
+        confirmText = if (sub) "保存" else if (probing) "探测中…" else "探测模型",
+        dismissText = "取消",
+        onConfirm = {
+            if (sub && selected != null) {
+                if (draft != selected.defaultModel) vm.setAccountDefaultModel(selected.identity, draft)
+                onBack()
+            } else if (!probing) onProbeAll()
+        },
     ) {
-        Column(
-            Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                if (probing) "正在探测 · ${progress.ifBlank { "探测中…" }}"
-                else "点击账号设置默认模型；「探测模型」一次探测全部账号",
-                style = IosText.caption(), color = p.secondaryLabel,
-            )
-            accounts.forEach { a ->
-                val st = probeState[a.identity].orEmpty()
-                val def = a.defaultModel.substringBefore(" · ").ifBlank { "未设置" }
-                val base = if (a.modelsCheckedAt <= 0L) "可用 0 个 · 默认 $def"
-                else "可用 ${a.availableModels.size} 个 · 默认 $def"
-                val sub = if (st.startsWith("探测中")) "$base · $st" else base
-                IosRow(
-                    title = a.label,
-                    subtitle = sub,
-                    trailing = { IosChevron(false) },
-                    onClick = { onPick(a.identity) },
+        if (sub && selected != null) {
+            AccountModelsContent(selected, vm, draft, { draft = it })
+        } else {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    if (probing) "正在探测 · ${progress.ifBlank { "探测中…" }}"
+                    else "点击账号设置默认模型；「探测模型」一次探测全部账号",
+                    style = IosText.caption(), color = p.secondaryLabel,
                 )
+                accounts.forEach { a ->
+                    val st = probeState[a.identity].orEmpty()
+                    val def = a.defaultModel.substringBefore(" · ").ifBlank { "未设置" }
+                    val base = if (a.modelsCheckedAt <= 0L) "可用 0 个 · 默认 $def"
+                    else "可用 ${a.availableModels.size} 个 · 默认 $def"
+                    val subText = if (st.startsWith("探测中")) "$base · $st" else base
+                    IosRow(
+                        title = a.label,
+                        subtitle = subText,
+                        trailing = { IosChevron(false) },
+                        onClick = { onPick(a.identity) },
+                    )
+                }
             }
         }
     }
