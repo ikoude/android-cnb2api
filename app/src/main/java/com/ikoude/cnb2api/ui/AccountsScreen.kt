@@ -187,6 +187,7 @@ fun AccountsScreen(vm: MainViewModel) {
                     vm.saveAccounts(next)
                 },
                 onEdit = { editAccountId = a.identity },
+                onRestart = { vm.restartAccount(a.identity) },
                 collapsible = true,
                 expanded = isOpen,
                 onToggle = { expandedIds = if (isOpen) expandedIds - a.identity else expandedIds + a.identity },

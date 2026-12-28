@@ -314,6 +314,11 @@ class AccountManager(private val store: SecureStore) {
         }
     }
 
+    fun restartAccount(identity: String) {
+        val m = monitors.firstOrNull { it.identity == identity } ?: return
+        scope.launch { m.restartWorkspace() }
+    }
+
     fun refreshAccount(identity: String) {
         val m = monitors.firstOrNull { it.identity == identity } ?: return
         scope.launch { m.sync("probe") }

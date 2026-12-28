@@ -291,6 +291,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         notify("已提交启动，等待 30–90 秒")
     }
 
+    fun restartAccount(id: String) { manager.restartAccount(id); notify("正在重启工作区…") }
     fun refreshAccount(id: String) = manager.refreshAccount(id)
     fun refreshAll() = manager.refreshAll()
 

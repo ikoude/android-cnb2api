@@ -375,6 +375,7 @@ fun AccountCard(
     vm: MainViewModel,
     onDelete: (() -> Unit)? = null,
     onEdit: (() -> Unit)? = null,
+    onRestart: (() -> Unit)? = null,
     collapsible: Boolean = false,
     expanded: Boolean = true,
     onToggle: (() -> Unit)? = null,
@@ -514,6 +515,7 @@ fun AccountCard(
         if (moreOpen) AccountActionsDialog(
             onEdit = onEdit?.let { e -> { moreOpen = false; e() } },
             onDetail = { moreOpen = false; detailOpen = true },
+            onRestart = onRestart?.let { r -> { moreOpen = false; r() } },
             onDelete = onDelete?.let { del -> { moreOpen = false; del() } },
             onDismiss = { moreOpen = false },
         )
@@ -524,6 +526,7 @@ fun AccountCard(
 private fun AccountActionsDialog(
     onEdit: (() -> Unit)?,
     onDetail: () -> Unit,
+    onRestart: (() -> Unit)?,
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
@@ -531,6 +534,7 @@ private fun AccountActionsDialog(
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             if (onEdit != null) IosRow(title = "编辑账号", subtitle = "访问令牌 · 仓库 · 分支 · PROXY_KEY", onClick = onEdit)
             IosRow(title = "账号详情", subtitle = "网关地址 · 分支 · 运行时长 · 工作区 ID", onClick = onDetail)
+            if (onRestart != null) IosRow(title = "重启工作区", subtitle = "停止并重新启动 CNB 云原生开发环境（需 account-engage:rw）", onClick = onRestart)
             if (onDelete != null) {
                 IosRow(title = "删除账号", onClick = onDelete)
             }

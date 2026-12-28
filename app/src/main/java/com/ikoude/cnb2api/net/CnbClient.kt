@@ -254,6 +254,12 @@ class CnbClient(private val apiBase: String = "https://api.cnb.cool") {
         post("/$repo/-/workspace/start", token, body, 60_000)
     }
 
+    /** 停止/关闭一个云原生开发环境（需要 account-engage:rw）。 */
+    suspend fun stopWorkspace(token: String, sn: String) {
+        val body = JSONObject().put("sn", sn).toString()
+        post("/workspace/stop", token, body, 60_000)
+    }
+
     // ---------- 额度 ----------
 
     private fun num(v: Any?): Double? = when (v) {

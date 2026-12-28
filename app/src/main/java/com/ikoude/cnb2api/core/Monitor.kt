@@ -313,6 +313,44 @@ class Monitor(
         }
     }
 
+    /** 重启工作区：/workspace/stop → 等旧实例不再 running → /workspace/start 原分支。 */
+    suspend fun restartWorkspace(): String {
+        if (account.token.isBlank()) return "尚未填写 CNB 访问令牌"
+        try {
+            if (workspaceId.isBlank()) sync("restart-pre")
+            val sn = workspaceId
+            if (sn.isBlank()) return "当前没有可重启的工作区"
+            cnb.stopWorkspace(account.token, sn)
+            log("[$label] 已提交停止工作区，等待关闭…")
+            val deadline = System.currentTimeMillis() + 60_000
+            var closed = false
+            while (System.currentTimeMillis() < deadline) {
+                delay(2_000)
+                val rows = cnb.listWorkspaces(account.token, account.normalizedRepo)
+                val row = cnb.pickWorkspace(rows, startBranch)
+                if (cnb.lifecycleOf(row) != Lifecycle.RUNNING) { closed = true; break }
+            }
+            if (!closed) return "重启超时 · 工作区还没有停下来，稍后刷新再试"
+            cnb.startWorkspace(account.token, account.normalizedRepo, startBranch)
+            lastStartAt = System.currentTimeMillis()
+            starting = true
+            lastStartBlockedReason = null
+            lastError = "已提交重启 · 等待工作区就绪"
+            log("[$label] 工作区已重新启动")
+            return "已提交重启 · 等待 30–90 秒"
+        } catch (e: ApiException) {
+            val msg = if (e.permission) "重启失败 · 令牌缺少 account-engage:rw（停止工作区需要）"
+            else "重启失败 · ${cnb.describe(e)}"
+            lastError = msg
+            log("[$label] $msg")
+            return msg
+        } catch (e: Exception) {
+            lastError = "重启失败 · ${cnb.describe(e)}"
+            log("[$label] $lastError")
+            return lastError ?: "重启失败"
+        }
+    }
+
     suspend fun waitUntilReady(budgetMs: Long): Boolean {
         val deadline = System.currentTimeMillis() + budgetMs
         var gap = 700L
