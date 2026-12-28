@@ -63,7 +63,9 @@ import com.ikoude.cnb2api.ui.ios.IosSwitch
 import com.ikoude.cnb2api.ui.ios.IosText
 import com.ikoude.cnb2api.ui.ios.LocalIos
 import com.ikoude.cnb2api.vm.MainViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun SettingsScreen(vm: MainViewModel) {
@@ -71,6 +73,7 @@ fun SettingsScreen(vm: MainViewModel) {
     val p = LocalIos.current
     var models by rememberSaveable { mutableStateOf(s.settings.models) }
     var checkSeconds by rememberSaveable { mutableStateOf(s.settings.checkSeconds.toString()) }
+    var branch by rememberSaveable { mutableStateOf(s.settings.branch) }
     var port by rememberSaveable { mutableStateOf(s.settings.port.toString()) }
     var gatewayPort by rememberSaveable { mutableStateOf(s.settings.gatewayPort.toString()) }
     var gatewayKey by rememberSaveable { mutableStateOf(s.settings.gatewayKey) }
@@ -110,8 +113,10 @@ fun SettingsScreen(vm: MainViewModel) {
         if (uri != null) {
             scope.launch {
                 runCatching {
-                    context.contentResolver.openOutputStream(uri)?.use { it.write(pendingExport.toByteArray()) }
-                        ?: error("无法写入所选文件")
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(uri)?.use { it.write(pendingExport.toByteArray()) }
+                            ?: error("无法写入所选文件")
+                    }
                 }.onSuccess { backupMsg = "已导出到所选文件" }
                     .onFailure { backupMsg = "导出失败 · ${it.message}" }
             }
@@ -121,9 +126,11 @@ fun SettingsScreen(vm: MainViewModel) {
         if (uri != null) {
             scope.launch {
                 runCatching {
-                    val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                        ?: error("无法读取所选文件")
-                    val parsed = Backup.parse(text, backupPassword)
+                    val parsed = withContext(Dispatchers.IO) {
+                        val text = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                            ?: error("无法读取所选文件")
+                        Backup.parse(text, backupPassword)
+                    }
                     pendingRestore = parsed
                     pendingSource = "本地文件"
                     backupMsg = "已读取备份，请确认是否恢复"
@@ -135,6 +142,7 @@ fun SettingsScreen(vm: MainViewModel) {
     fun currentSettings(): AppSettings = AppSettings(
         models = models,
         checkSeconds = checkSeconds.toIntOrNull() ?: 120,
+        branch = branch,
         port = port.toIntOrNull() ?: 9001,
         gatewayPort = gatewayPort.toIntOrNull() ?: 41729,
         gatewayKey = gatewayKey,
@@ -166,6 +174,7 @@ fun SettingsScreen(vm: MainViewModel) {
     fun applySettingsToUi(v: AppSettings) {
         models = v.models
         checkSeconds = v.checkSeconds.toString()
+        branch = v.branch
         port = v.port.toString()
         gatewayPort = v.gatewayPort.toString()
         gatewayKey = v.gatewayKey
@@ -358,6 +367,7 @@ fun SettingsScreen(vm: MainViewModel) {
 
         IosSection(header = "巡检") {
             IosFieldRow("间隔（秒）", checkSeconds, { checkSeconds = it; autosave() }, "最小 30", keyboardType = KeyboardType.Number)
+            IosFieldRow("默认分支", branch, { branch = it; autosave() }, "留空用 main")
             IosFieldRow("工作区端口", port, { port = it; autosave() }, "9001", keyboardType = KeyboardType.Number)
             IosRow(
                 title = "工作区停止后自动启动",
@@ -410,13 +420,17 @@ fun SettingsScreen(vm: MainViewModel) {
                 IosFieldRow("备份口令", backupPassword, { backupPassword = it; autosave() }, "留空则明文", secure = true)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     IosButton("导出备份", style = IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) {
-                        pendingExport = try {
-                            Backup.export(listOf("accounts", "settings", "all")[backupScope],
-                                vm.manager.accounts(), currentSettings(), backupPassword)
-                        } catch (e: Exception) {
-                            backupMsg = "导出失败 · ${e.message}"; ""
+                        val sc = listOf("accounts", "settings", "all")[backupScope]
+                        scope.launch {
+                            val doc = try {
+                                withContext(Dispatchers.Default) {
+                                    Backup.export(sc, vm.manager.accounts(), currentSettings(), backupPassword)
+                                }
+                            } catch (e: Exception) {
+                                backupMsg = "导出失败 · ${e.message}"; ""
+                            }
+                            if (doc.isNotBlank()) { pendingExport = doc; exportLauncher.launch("cnb2api-backup.json") }
                         }
-                        if (pendingExport.isNotBlank()) exportLauncher.launch("cnb2api-backup.json")
                     }
                     IosButton("导入备份", style = IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) {
                         importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
@@ -438,17 +452,14 @@ fun SettingsScreen(vm: MainViewModel) {
                     IosButton("上传备份", style = IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) {
                         val sc = listOf("accounts", "settings", "all")[backupScope]
                         commitWebDav(false)
-                        val doc = try {
-                            Backup.export(sc, vm.manager.accounts(), currentSettings(), backupPassword)
-                        } catch (e: Exception) {
-                            backupMsg = "导出失败 · ${e.message}"; null
-                        }
-                        if (doc != null) {
-                            scope.launch {
-                                runCatching { vm.uploadWebDav(doc) }
-                                    .onSuccess { backupMsg = "已上传 · ${it.first}" }
-                                    .onFailure { backupMsg = "上传失败 · ${it.message}" }
-                            }
+                        scope.launch {
+                            try {
+                                val doc = withContext(Dispatchers.Default) {
+                                    Backup.export(sc, vm.manager.accounts(), currentSettings(), backupPassword)
+                                }
+                                val r = vm.uploadWebDav(doc)
+                                backupMsg = "已上传 · ${r.first}"
+                            } catch (e: Exception) { backupMsg = "上传失败 · ${e.message}" }
                         }
                     }
                     IosButton("下载备份", style = IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) {
@@ -456,7 +467,7 @@ fun SettingsScreen(vm: MainViewModel) {
                         scope.launch {
                             runCatching {
                                 val text = vm.downloadWebDav()
-                                val parsed = Backup.parse(text, backupPassword)
+                                val parsed = withContext(Dispatchers.Default) { Backup.parse(text, backupPassword) }
                                 pendingRestore = parsed
                                 pendingSource = "WebDAV"
                                 "已下载备份，请确认是否恢复"

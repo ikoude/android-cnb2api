@@ -23,7 +23,7 @@ private const val STARTING_GRACE = 180_000L
 
 /** 一个账号一个实例：查明工作区事实、限流地查额度、按闸门启动。 */
 class Monitor(
-    var account: AccountConfig,
+    @Volatile var account: AccountConfig,
     private val cnb: CnbClient,
     private val settings: () -> AppSettings,
     private val log: (String) -> Unit,
@@ -157,6 +157,7 @@ class Monitor(
 
             if (lifecycle == Lifecycle.PENDING) {
                 starting = true
+                lastStartAt = System.currentTimeMillis()
                 url = ""
                 reachable = false
                 lastError = "已提交启动 · 等待工作区就绪"
@@ -322,6 +323,7 @@ class Monitor(
             if (sn.isBlank()) return "当前没有可重启的工作区"
             cnb.stopWorkspace(account.token, sn)
             log("[$label] 已提交停止工作区，等待关闭…")
+            invalidateEndpoint()
             // 进入“启动中”保护窗口：防后台巡检把旧 closed 当停止并重复 startIfAllowed。
             starting = true
             lastStartAt = System.currentTimeMillis()
@@ -335,11 +337,13 @@ class Monitor(
                 if (old == null || old.optString("status", "") != "running") { closed = true; break }
             }
             if (!closed) {
+                starting = false
+                lastStartAt = 0
                 lastError = "重启超时 · 工作区还没有停下来，稍后刷新再试"
                 log("[$label] $lastError")
                 return lastError ?: "重启超时"
             }
-            cnb.startWorkspace(account.token, account.normalizedRepo, startBranch)
+            cnb.startWorkspace(account.token, account.normalizedRepo, workspaceBranch.ifBlank { startBranch })
             lastStartAt = System.currentTimeMillis()
             starting = true
             lastStartBlockedReason = null
@@ -347,12 +351,16 @@ class Monitor(
             log("[$label] 工作区已重新启动")
             return "已提交重启 · 等待 30–90 秒"
         } catch (e: ApiException) {
+            starting = false
+            lastStartAt = 0
             val msg = if (e.permission) "重启失败 · 令牌缺少 account-engage:rw（停止工作区需要）"
             else "重启失败 · ${cnb.describe(e)}"
             lastError = msg
             log("[$label] $msg")
             return msg
         } catch (e: Exception) {
+            starting = false
+            lastStartAt = 0
             lastError = "重启失败 · ${cnb.describe(e)}"
             log("[$label] $lastError")
             return lastError ?: "重启失败"
@@ -449,11 +457,12 @@ class Monitor(
 
     /** configure() 复用旧 Monitor 时同步「非身份」账号字段（含新模型字段），不能只改 proxyKey。 */
     fun updateAccountMeta(next: AccountConfig) {
-        if (account.proxyKey != next.proxyKey || account.availableModels != next.availableModels ||
+        if (account.repo != next.repo || account.proxyKey != next.proxyKey || account.availableModels != next.availableModels ||
             account.defaultModel != next.defaultModel || account.modelsCheckedAt != next.modelsCheckedAt ||
             account.modelTotal != next.modelTotal
         ) {
             account = account.copy(
+                repo = next.repo,
                 proxyKey = next.proxyKey,
                 availableModels = next.availableModels,
                 defaultModel = next.defaultModel,

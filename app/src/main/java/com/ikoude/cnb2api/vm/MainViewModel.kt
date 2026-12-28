@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -235,8 +236,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (now - lastPeriodicBackupAt < hours * 3_600_000L) return
         viewModelScope.launch {
             runCatching {
-                val doc = Backup.export("all", manager.accounts(), manager.settings, s.backupPassword)
-                WebDav.put(s.webdavUrl, s.webdavUser, s.webdavPassword, doc)
+                withContext(Dispatchers.IO) {
+                    val doc = Backup.export("all", manager.accounts(), manager.settings, s.backupPassword)
+                    WebDav.put(s.webdavUrl, s.webdavUser, s.webdavPassword, doc)
+                }
             }.onSuccess {
                 lastPeriodicBackupAt = now
                 notify("已定时上传备份")
@@ -257,8 +260,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         autoBackupJob = viewModelScope.launch {
             delay(1500)
             runCatching {
-                val doc = Backup.export("all", manager.accounts(), manager.settings, s.backupPassword)
-                WebDav.put(manager.settings.webdavUrl, manager.settings.webdavUser, manager.settings.webdavPassword, doc)
+                withContext(Dispatchers.IO) {
+                    val doc = Backup.export("all", manager.accounts(), manager.settings, s.backupPassword)
+                    WebDav.put(manager.settings.webdavUrl, manager.settings.webdavUser, manager.settings.webdavPassword, doc)
+                }
             }.onSuccess {
                 notify("已自动上传备份")
             }.onFailure {
@@ -267,14 +272,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    suspend fun uploadWebDav(content: String): Pair<String, Int> {
+    suspend fun uploadWebDav(content: String): Pair<String, Int> = withContext(Dispatchers.IO) {
         val s = manager.settings
-        return WebDav.put(s.webdavUrl, s.webdavUser, s.webdavPassword, content)
+        WebDav.put(s.webdavUrl, s.webdavUser, s.webdavPassword, content)
     }
 
-    suspend fun downloadWebDav(): String {
+    suspend fun downloadWebDav(): String = withContext(Dispatchers.IO) {
         val s = manager.settings
-        return WebDav.get(s.webdavUrl, s.webdavUser, s.webdavPassword).first
+        WebDav.get(s.webdavUrl, s.webdavUser, s.webdavPassword).first
     }
 
     fun startService() {

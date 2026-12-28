@@ -164,6 +164,8 @@ object Backup {
                     defaultModel = if (normalized.defaultModel.isBlank()) old.defaultModel else normalized.defaultModel,
                     modelsCheckedAt = if (normalized.modelsCheckedAt == 0L) old.modelsCheckedAt else normalized.modelsCheckedAt,
                     modelTotal = if (normalized.modelTotal == 0) old.modelTotal else normalized.modelTotal,
+                    creditSamples = if (normalized.creditSamples.isBlank()) old.creditSamples else normalized.creditSamples,
+                    runStartedAt = if (normalized.runStartedAt == 0L) old.runStartedAt else normalized.runStartedAt,
                 )
                 replaced++
             }
