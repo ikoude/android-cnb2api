@@ -561,11 +561,10 @@ class CnbClient(private val apiBase: String = "https://api.cnb.cool") {
             .header("Authorization", "Bearer $proxyKey")
             .header("Accept", "application/json")
             .post(payload.toRequestBody(jsonType)).build()
-        clientFor(20_000).newCall(req).execute().use { res ->
+        clientFor(12_000).newCall(req).execute().use { res ->
             val text = res.body?.string().orEmpty()
             when {
                 res.isSuccessful -> true to ""
-                res.code == 401 || res.code == 403 -> false to "PROXY_KEY 被拒绝"
                 else -> false to explainUpstreamError(res.code, text)
             }
         }
