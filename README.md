@@ -2,7 +2,7 @@
 
 CNB2API Android 网关将 CNB 云原生开发环境中的 AI 代理能力放到 Android 设备上运行：手机本地启动一个固定的 OpenAI / Anthropic 兼容网关，局域网客户端只需配置一次地址和访问密钥。账号健康、额度判断、路由、工作区启停与地址变化均由 App 内部处理。
 
-> 当前发布版本：**v0.4.5**（`versionCode = 20`）  
+> 当前发布版本：**v0.4.6**（`versionCode = 21`）  
 > 支持：Android 8.0（API 26）及以上  
 > 本工程是独立 Android 应用；账号状态、额度与路由口径参考 DSH 插件实现，不依赖 DSH 宿主。
 
