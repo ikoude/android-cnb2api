@@ -20,6 +20,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -373,10 +376,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 ?: return Result.failure(Exception("该仓库还没有工作区，请启动工作区后再探测"))
             val listed = cnb.fetchModels(url, proxyKey)
             if (listed.isEmpty()) return Result.failure(Exception("响应里没有模型"))
-            val usable = ArrayList<String>()
-            for (m in listed) {
-                val (ok, _) = runCatching { cnb.verifyModelChat(url, proxyKey, m) }.getOrDefault(false to "")
-                if (ok) usable.add(m)
+            val usable = coroutineScope {
+                val gate = Semaphore(6)
+                listed.map { m ->
+                    async {
+                        gate.withPermit {
+                            runCatching { cnb.verifyModelChat(url, proxyKey, m) }.getOrDefault(false to "").first
+                        }
+                    }
+                }.awaitAll().mapIndexedNotNull { i, ok -> if (ok) listed[i] else null }
             }
             Result.success(usable to listed.size)
         } catch (e: Exception) { Result.failure(e) }

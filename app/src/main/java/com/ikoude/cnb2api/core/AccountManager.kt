@@ -36,8 +36,8 @@ private val TIME_FMT = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss", 
 class AccountManager(private val store: SecureStore) {
 
     private val cnb = CnbClient()
-    /** 全账号共用的模型验证并发闸门（最多 6 个请求同时进行）。 */
-    private val modelProbeGate = Semaphore(6)
+    /** 全账号共用的模型验证并发闸门（最多 10 个请求同时进行）。 */
+    private val modelProbeGate = Semaphore(10)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     @Volatile var settings: AppSettings = store.loadSettings()
@@ -201,7 +201,8 @@ class AccountManager(private val store: SecureStore) {
         return try {
             val listed = cnb.fetchModels(url, m.account.proxyKey)
             if (listed.isEmpty()) return "响应里没有模型"
-            // 模型验证并发（最多 4/账号，全账号共用 6 个闸门），避免逐个 20s 超时串行。
+            val startedAt = System.currentTimeMillis()
+            // 模型验证并发（全账号共用 10 个闸门），避免逐个 12s 超时串行。
             val results = coroutineScope {
                 listed.mapIndexed { i, model ->
                     async {
@@ -221,6 +222,7 @@ class AccountManager(private val store: SecureStore) {
                 .sortedByDescending { it.value }.take(3)
                 .joinToString("；") { "${it.value} 个 ${it.key.take(80)}" }
             updateAccountModels(identity, usable, listed.size)
+            log("[${m.label}] 模型探测耗时 ${System.currentTimeMillis() - startedAt}ms · 候选 ${listed.size} 个")
             if (failed.isNotEmpty()) {
                 log("[${m.label}] 模型探测：候选 ${listed.size} 个，${usable.size} 个可用，${failed.size} 个验证失败：$reasonSummary")
             }
