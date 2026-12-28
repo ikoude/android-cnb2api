@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,6 +65,8 @@ import com.ikoude.cnb2api.ui.ios.IosText
 import com.ikoude.cnb2api.ui.ios.LocalIos
 import com.ikoude.cnb2api.vm.MainViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -109,6 +112,7 @@ fun SettingsScreen(vm: MainViewModel) {
     var pendingSource by remember { mutableStateOf("") }
     var pendingExport by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    var autoSaveJob by remember { mutableStateOf<Job?>(null) }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) {
             scope.launch {
@@ -168,7 +172,21 @@ fun SettingsScreen(vm: MainViewModel) {
     )
 
     fun autosave() {
-        vm.saveSettings(currentSettings())
+        autoSaveJob?.cancel()
+        autoSaveJob = scope.launch {
+            delay(350)
+            vm.saveSettings(currentSettings())
+            gatewayKey = vm.manager.settings.gatewayKey // 清空后会生成随机 key，回填界面状态
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (autoSaveJob?.isActive == true) {
+                autoSaveJob?.cancel()
+                vm.saveSettings(currentSettings())
+            }
+        }
     }
 
     fun applySettingsToUi(v: AppSettings) {
