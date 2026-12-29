@@ -300,16 +300,18 @@ class Monitor(
             log("[$label] ${if (intent == "create") "正在创建工作区" else "工作区已停止 · 正在启动"}")
             true
         } catch (e: ApiException) {
-            lastError = if (e.permission) {
+            val msg = if (e.permission) {
                 "无法自动启动 · 令牌缺少 repo-cnb-trigger:rw · 地址仍会跟随"
             } else {
                 "启动失败 · ${cnb.describe(e)}"
             }
-            log("[$label] $lastError")
+            lastError = msg
+            logBlockedOnce(msg)
             false
         } catch (e: Exception) {
-            lastError = "启动失败 · ${cnb.describe(e)}"
-            log("[$label] $lastError")
+            val msg = "启动失败 · ${cnb.describe(e)}"
+            lastError = msg
+            logBlockedOnce(msg)
             false
         }
     }

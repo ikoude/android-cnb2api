@@ -21,6 +21,24 @@ import java.net.URLEncoder
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 
+/** /workspace/start 可能 HTTP 200 但 body 是 `done\nPipeline prepare error: ...`：解析成可读错误。 */
+internal fun pipelinePrepareError(text: String): String? {
+    val t = text.replace("\r", " ").trim()
+    if (!t.contains("Pipeline prepare error", ignoreCase = true)) return null
+    if (t.contains("pre-freezing", ignoreCase = true) || t.contains("预冻结")) {
+        val nums = Regex("""([0-9]+(?:\.[0-9]+)?)\s*min""").find(t)?.groupValues?.get(1)
+        val h = Regex("""([0-9]+(?:\.[0-9]+)?)\s*core-hours""", RegexOption.IGNORE_CASE).find(t)?.groupValues?.get(1)
+            ?: Regex("""([0-9]+(?:\.[0-9]+)?)\s*核时""").find(t)?.groupValues?.get(1)
+        val p = listOfNotNull(
+            nums?.let { "冻结 ${it} 分钟" },
+            h?.let { "约 ${it} 核时" },
+        ).joinToString("，")
+        return "根组织 CPU 核时不足，无法预冻结工作区（$p）· 请联系根组织管理员提升配额"
+    }
+    val detail = t.substringAfter("Pipeline prepare error", t).trim().trim(':', '：').replace(Regex("""\s+"""), " ").take(200)
+    return "平台准备失败 · $detail"
+}
+
 class ApiException(
     message: String,
     val status: Int = 0,
@@ -251,7 +269,8 @@ class CnbClient(private val apiBase: String = "https://api.cnb.cool") {
 
     suspend fun startWorkspace(token: String, repo: String, branch: String) {
         val body = JSONObject().put("branch", branch).toString()
-        post("/$repo/-/workspace/start", token, body, 60_000)
+        val out = post("/$repo/-/workspace/start", token, body, 60_000)
+        pipelinePrepareError(out)?.let { throw ApiException("启动被平台拒绝 · $it") }
     }
 
     /** 停止/关闭一个云原生开发环境（需要 account-engage:rw）。 */
