@@ -463,7 +463,7 @@ fun SettingsScreen(vm: MainViewModel) {
         }
 
         IosSection(header = "网关名称", footer = "其他客户端在 /v1/models 只会看到这个名称；实际用哪个账号、对应哪个模型由 App 按账号的默认模型决定。") {
-            IosFieldRow("网关名称", gatewayName, { gatewayName = it; autosave() }, "cnb2api", showDivider = false)
+            IosFieldRow("网关名称", gatewayName, { gatewayName = it; autosave() }, "Gateway", showDivider = false)
         }
 
         IosSection(header = "在线统计", footer = "填写已部署的 Worker 根地址；App 用匿名实例 ID 每 60 秒心跳一次，服务端按最近 5 分钟去重。留空时自动读取默认配置。") {

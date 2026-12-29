@@ -28,7 +28,7 @@ data class AccountConfig(
 /** 全局设置。对应 DSH 插件 Config 的全局项。 */
 data class AppSettings(
     /** 网关对外的模型名：/v1/models 唯一返回的名称，客户端传它时由 App 映射为命中账号的 defaultModel。 */
-    val gatewayName: String = "cnb2api",
+    val gatewayName: String = "Gateway",
     val models: String = "deepseek-v4.1-flash",
     val checkSeconds: Int = 120,
     val autoStart: Boolean = true,
@@ -56,7 +56,7 @@ data class AppSettings(
     /** 项目在线设备统计服务根地址；留空关闭匿名心跳与在线计数。 */
     val onlineCounterUrl: String = "",
 ) {
-    val gatewayNameSafe: String get() = gatewayName.trim().ifBlank { "cnb2api" }
+    val gatewayNameSafe: String get() = gatewayName.trim().ifBlank { "Gateway" }
     val modelList: List<String>
         get() = models.split(",").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
             .ifEmpty { listOf("deepseek-v4.1-flash") }

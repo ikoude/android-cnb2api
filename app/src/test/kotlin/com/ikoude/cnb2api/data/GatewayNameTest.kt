@@ -6,8 +6,8 @@ import org.junit.Test
 class GatewayNameTest {
     @Test
     fun gatewayNameSafeFallsBackAndTrims() {
-        assertEquals("cnb2api", AppSettings().gatewayNameSafe)
-        assertEquals("cnb2api", AppSettings(gatewayName = "   ").gatewayNameSafe)
+        assertEquals("Gateway", AppSettings().gatewayNameSafe)
+        assertEquals("Gateway", AppSettings(gatewayName = "   ").gatewayNameSafe)
         assertEquals("my-gateway", AppSettings(gatewayName = " my-gateway ").gatewayNameSafe)
     }
 }
