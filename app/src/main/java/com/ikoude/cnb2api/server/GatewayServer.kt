@@ -30,6 +30,10 @@ import java.net.NetworkInterface
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
+/** 从上游 429 的响应体里读 retry_after（如 {"retry_policy":{"retry_after":30}}），没有则 null。 */
+internal fun retryAfterSeconds(detail: String): Int? =
+    Regex("""retry_after"\s*:\s*(\d+)""").find(detail)?.groupValues?.get(1)?.toIntOrNull()?.takeIf { it > 0 }
+
 /**
  * 手机上的稳定 OpenAI 兼容网关：http://<手机 IP>:<端口>/v1。
  * 地址跟随、账号择优、额度冷却全在后面，客户端配置永不改变。
@@ -427,7 +431,7 @@ class GatewayServer(
                         .put("ok", false)
                         .put("reason", "cnb2api 上游限流（429）· ${lastDetail.ifBlank { "请求过于频繁" }}")
                         .put("upstream", lastDetail)
-                        .put("hint", "上游模型繁忙（429）· 稍候重试，或切换到其它模型"))
+                        .put("hint", "上游模型繁忙（429）· " + (retryAfterSeconds(lastDetail)?.let { "约 ${it} 秒后重试" } ?: "稍候重试") + "，或切换到其它模型"))
                 }
                 if (code == 400 || code == 422) {
                     failures++
@@ -522,7 +526,7 @@ class GatewayServer(
         val hint = when {
             lastStatus == 402 -> "AI credits 已用尽 · 补足额度或更换账号/组织后再试"
             lastStatus == 401 || lastStatus == 403 -> "检查账号的 PROXY_KEY 是否正确、是否属于该仓库，或更换账号"
-            lastStatus == 429 -> "上游模型繁忙（429）· 稍候重试，或切换到其它模型"
+            lastStatus == 429 -> "上游模型繁忙（429）· " + (retryAfterSeconds(lastDetail)?.let { "约 ${it} 秒后重试" } ?: "稍候重试") + "，或切换到其它模型"
             connectFailed -> "上游工作区可能正在重启或手机网络不通 · 稍等几秒重试，或在账号页点「刷新」重新获取地址"
             else -> "上游服务异常 · 稍后重试；若持续失败可在账号页点「刷新」"
         }
