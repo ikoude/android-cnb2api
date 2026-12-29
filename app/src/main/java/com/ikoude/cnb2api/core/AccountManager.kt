@@ -37,8 +37,8 @@ private val TIME_FMT = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss", 
 class AccountManager(private val store: SecureStore) {
 
     private val cnb = CnbClient()
-    /** 全账号共用的模型验证并发闸门（最多 10 个请求同时进行）。 */
-    private val modelProbeGate = Semaphore(10)
+    /** 全账号共用的模型验证并发闸门（降到 6：10 并发时偶发验证异常导致掉模型）。 */
+    private val modelProbeGate = Semaphore(6)
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     @Volatile var settings: AppSettings = store.loadSettings()
@@ -210,9 +210,7 @@ class AccountManager(private val store: SecureStore) {
                     async {
                         modelProbeGate.withPermit {
                             onProgress("探测中 ${i + 1}/${listed.size} · $model")
-                            val (ok, why) = try { cnb.verifyModelChat(url, m.account.proxyKey, model) }
-                            catch (e: CancellationException) { throw e }
-                            catch (_: Exception) { false to "验证异常" }
+                            val (ok, why) = verifyModelWithRetry(url, m.account.proxyKey, model)
                             Triple(model, ok, why)
                         }
                     }
@@ -241,6 +239,22 @@ class AccountManager(private val store: SecureStore) {
             log("[${m.label}] 模型探测失败：${e.message ?: e.javaClass.simpleName}")
             "模型探测失败 · 详情见日志"
         }
+    }
+
+    /** 模型验证：瞬时失败（429/5xx/超时/异常）在 350ms 后退避重试一次；403 MODEL_NOT_IN_LIST 等确定失败不重试。 */
+    private suspend fun verifyModelWithRetry(url: String, proxyKey: String, model: String): Pair<Boolean, String> {
+        var last = false to "验证异常"
+        for (attempt in 0..1) {
+            val (ok, why) = try { cnb.verifyModelChat(url, proxyKey, model) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { false to "验证异常 · ${e.message ?: e.javaClass.simpleName}" }
+            if (ok) return true to ""
+            last = ok to why
+            val transient = why.contains("HTTP 429") || why.contains("HTTP 5") || why.contains("超时") || why.startsWith("验证异常")
+            if (!transient || attempt == 1) return last
+            delay(350L)
+        }
+        return last
     }
 
     /** 向导预览的模型验证：共用全账号的 modelProbeGate，避免预览+批量同时探测突破并发上限。 */
