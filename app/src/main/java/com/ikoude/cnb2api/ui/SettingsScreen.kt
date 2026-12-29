@@ -15,6 +15,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -76,6 +80,9 @@ fun SettingsScreen(vm: MainViewModel) {
     val s by vm.snapshot.collectAsStateWithLifecycle()
     val p = LocalIos.current
     var models by rememberSaveable { mutableStateOf(s.settings.models) }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val scrollState = rememberScrollState()
     var checkSeconds by rememberSaveable { mutableStateOf(s.settings.checkSeconds.toString()) }
     var branch by rememberSaveable { mutableStateOf(s.settings.branch) }
     var port by rememberSaveable { mutableStateOf(s.settings.port.toString()) }
@@ -271,7 +278,27 @@ fun SettingsScreen(vm: MainViewModel) {
     }
 
     Column(
-        Modifier.fillMaxSize().imePadding().background(p.groupedBg).verticalScroll(rememberScrollState())
+        Modifier.fillMaxSize().imePadding().background(p.groupedBg)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val start = down.position
+                        var cleared = false
+                        while (true) {
+                            val ev = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            if (!cleared && (change.position - start).getDistance() > viewConfiguration.touchSlop) {
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                                cleared = true
+                            }
+                        }
+                    }
+                }
+            }
+            .verticalScroll(scrollState)
             .padding(horizontal = 16.dp).padding(bottom = 76.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
