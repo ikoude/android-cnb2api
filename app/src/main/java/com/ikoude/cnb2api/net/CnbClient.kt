@@ -553,7 +553,7 @@ class CnbClient(private val apiBase: String = "https://api.cnb.cool") {
 
     /**
      * 验证某个模型是否真的能调用：POST /v1/chat/completions，max_tokens=1 的超小请求。
-     * 200 → 可用；401/403 → PROXY_KEY 问题；其他错误给 explainUpstreamError 文案。
+     * 2xx → 可用；其他状态/异常给 explainUpstreamError 文案（仅用于日志/失败原因）。
      */
     suspend fun verifyModelChat(url: String, proxyKey: String, model: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
         val base = url.trim().trimEnd('/')

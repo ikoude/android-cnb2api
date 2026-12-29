@@ -204,7 +204,7 @@ class AccountManager(private val store: SecureStore) {
             val listed = cnb.fetchModels(url, m.account.proxyKey)
             if (listed.isEmpty()) return "响应里没有模型"
             val startedAt = System.currentTimeMillis()
-            // 模型验证并发（全账号共用 10 个闸门），避免逐个 12s 超时串行。
+            // 模型验证并发（全账号共用 6 个闸门），每个验证 20s 超时 + 瞬时失败重试一次。
             val results = coroutineScope {
                 listed.mapIndexed { i, model ->
                     async {
