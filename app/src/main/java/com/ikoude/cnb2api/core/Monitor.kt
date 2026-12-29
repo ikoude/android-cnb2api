@@ -290,6 +290,7 @@ class Monitor(
             logBlockedOnce("余额低于保底线 $floor% · 停止使用这个账号（可用 ${String.format(java.util.Locale.US, "%.2f", ratio)}%）")
             return false
         }
+        QuotaMath.coreHoursShortage(q)?.let { logBlockedOnce(it); return false }
         // 不再被拦，重置去重状态，允许下次再次拦截时重新记录。
         lastBlockedLogReason = null
         return try {
@@ -333,6 +334,7 @@ class Monitor(
             lastError = "重启失败 · 余额低于保底线 $floor%"
             return "重启失败 · 余额低于保底线 $floor%"
         }
+        QuotaMath.coreHoursShortage(q)?.let { lastError = "重启失败 · $it"; return "重启失败 · $it" }
         return startMutex.withLock { restartWorkspaceLocked() }
     }
 

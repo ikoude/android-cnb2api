@@ -7,7 +7,17 @@ import java.util.Locale
 /** 额度文案与判定。数字全部由这里算，不让用户或界面自己拼。 */
 object QuotaMath {
 
+    /** 预冻结 10 分钟约需 0.33 核时（平台报错原文）。 */
+    const val PRE_FREEZE_CORE_HOURS = 0.33
+
     fun isExhausted(ledger: Ledger?): Boolean = ledger?.credit?.exhausted == true
+
+    /** 根组织「云原生开发-CPU配额」核时不足时，启动会失败在预冻结：提前拦，别等 /workspace/start。 */
+    fun coreHoursShortage(ledger: Ledger?): String? {
+        val h = ledger?.coreHours ?: return null
+        if (h.total <= 0 || h.remain >= PRE_FREEZE_CORE_HOURS) return null
+        return "云原生开发 CPU 核时不足（剩 ${String.format(Locale.US, "%.2f", h.remain)} 核时，预冻结约需 $PRE_FREEZE_CORE_HOURS 核时）· 请联系根组织管理员提升配额"
+    }
 
     fun noticeVars(account: String, ledger: Ledger?, threshold: Int): Map<String, String>? {
         val credit = ledger?.credit ?: return null
