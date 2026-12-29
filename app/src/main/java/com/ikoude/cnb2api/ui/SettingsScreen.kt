@@ -37,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import android.content.Intent
 import android.provider.Settings
+import android.net.Uri
+import android.os.PowerManager
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -55,6 +57,7 @@ import com.ikoude.cnb2api.data.BackupParseResult
 import com.ikoude.cnb2api.ui.ios.IosAccentColors
 import com.ikoude.cnb2api.ui.ios.IosAccentNames
 import com.ikoude.cnb2api.ui.ios.IosButton
+import com.ikoude.cnb2api.ui.ios.IosChevron
 import com.ikoude.cnb2api.ui.ios.IosButtonStyle
 import com.ikoude.cnb2api.ui.ios.IosColorDot
 import com.ikoude.cnb2api.ui.ios.IosDragHandle
@@ -377,12 +380,25 @@ fun SettingsScreen(vm: MainViewModel) {
                     IosButton("启动网关", style = IosButtonStyle.TINTED, modifier = Modifier.weight(1f)) { vm.startService() }
                 }
             }
-            IosButton(
-                "后台保活设置", style = IosButtonStyle.TINTED,
-                modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 0.dp, bottom = 14.dp),
-            ) {
-                context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-            }
+            val ignoringBatteryOpt = context.getSystemService(PowerManager::class.java)
+                ?.isIgnoringBatteryOptimizations(context.packageName) == true
+            IosRow(
+                title = "后台保活",
+                subtitle = if (ignoringBatteryOpt) "已允许后台运行（已忽略电池优化）"
+                    else "未允许 · 点此授权（MIUI 还需：省电策略→无限制 + 自启动）",
+                trailing = { IosChevron(false) },
+                onClick = {
+                    try {
+                        context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:${context.packageName}")))
+                    } catch (e: Exception) {
+                        context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    }
+                },
+            )
+            Text("部分系统（如 MIUI）熄屏后还会冻结后台：请把「省电策略」设为无限制，并允许自启动。",
+                style = IosText.caption(), color = p.secondaryLabel,
+                modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp))
         }
 
         IosSection(header = "额度阈值") {
