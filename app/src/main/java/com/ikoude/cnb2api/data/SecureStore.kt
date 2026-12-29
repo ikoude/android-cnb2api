@@ -84,6 +84,7 @@ class SecureStore(context: Context) {
             prefs.edit().putString("gatewayKey", gatewayKey).apply()
         }
         return AppSettings(
+        gatewayName = prefs.getString("gatewayName", "cnb2api") ?: "cnb2api",
         models = prefs.getString("models", "deepseek-v4.1-flash") ?: "deepseek-v4.1-flash",
         checkSeconds = prefs.getInt("checkSeconds", 120),
         autoStart = prefs.getBoolean("autoStart", true),
@@ -116,6 +117,7 @@ class SecureStore(context: Context) {
     fun saveSettings(s: AppSettings): AppSettings {
         val effective = if (s.gatewayKey.isBlank()) s.copy(gatewayKey = newGatewayKey()) else s
         prefs.edit()
+            .putString("gatewayName", effective.gatewayName.trim().ifBlank { "cnb2api" })
             .putString("models", effective.models.trim().ifBlank { "deepseek-v4.1-flash" })
             .putInt("checkSeconds", effective.checkSecondsSafe)
             .putBoolean("autoStart", effective.autoStart)

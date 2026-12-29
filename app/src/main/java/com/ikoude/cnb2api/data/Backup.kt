@@ -191,6 +191,7 @@ object Backup {
         put("lowCreditPercent", s.lowCreditPercent)
         put("creditFloorPercent", s.creditFloorPercent)
         put("lowCreditMessage", s.lowCreditMessage)
+        put("gatewayName", s.gatewayName)
         put("models", s.models)
         put("branch", s.branch)
         put("port", s.port)
@@ -214,6 +215,7 @@ object Backup {
             else -> "::"
         }
         return AppSettings(
+            gatewayName = o.optString("gatewayName", "cnb2api").ifBlank { "cnb2api" },
             models = o.optString("models", "deepseek-v4.1-flash"),
             checkSeconds = o.optInt("checkSeconds", 120),
             autoStart = o.optBoolean("autoStart", true),

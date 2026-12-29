@@ -380,7 +380,10 @@ class GatewayServer(
             }
             val proxyKey = m.account.proxyKey
             if (proxyKey.isNotBlank()) builder.header("Authorization", "Bearer $proxyKey")
-            val attemptBody = fillMissingModel(body, contentType, m.account.defaultModel)
+            val accountModel = m.account.defaultModel.ifBlank {
+                manager.settings.modelList.firstOrNull().orEmpty()
+            }
+            val attemptBody = fillMissingModel(body, contentType, accountModel, manager.settings.gatewayNameSafe)
             val rb = if (attemptBody.isEmpty() && (method == "GET" || method == "HEAD")) null
             else attemptBody.toRequestBody(contentType.toMediaTypeOrNull())
             builder.method(method, rb)
@@ -553,6 +556,12 @@ class GatewayServer(
         val requestedModel = req.optString("model", "")
         val accountDefault = manager.pickUsable(advance = false)?.account?.defaultModel?.takeIf { it.isNotBlank() }
         val fallbackModel = accountDefault ?: manager.settings.modelList.firstOrNull() ?: "deepseek-v4.1-flash"
+        // 网关名称（/v1/models 唯一模型名）、claude-* 与空 model 都走「按命中账号 defaultModel 映射」：
+        // 统一成网关名，交给 forward 循环里每个候选账号的 fillMissingModel 逐账号替换。
+        if (requestedModel.isBlank() || requestedModel.startsWith("claude-", true) ||
+            requestedModel.equals(manager.settings.gatewayNameSafe, true)) {
+            req.put("model", manager.settings.gatewayNameSafe)
+        }
         val openai = AnthropicConvert.toOpenAI(req, fallbackModel)
         val effectiveModel = openai.optString("model", fallbackModel)
         val stream = req.optBoolean("stream", false)
@@ -575,15 +584,18 @@ class GatewayServer(
     }
 
     /**
-     * 仅当请求 JSON 的 model 缺失/null/空白时，用该候选账号的 defaultModel 补上；
-     * 请求显式带了 model（或 body 不是 JSON）则原样返回，不做改写。
+     * 请求 JSON 的 model 为空白、或等于「网关名称」时，替换为当前候选账号的 defaultModel；
+     * 其它显式模型名仍原样透传（兼容旧配置/真实模型名）。
      */
-    private fun fillMissingModel(body: ByteArray, contentType: String, defaultModel: String): ByteArray {
-        if (defaultModel.isBlank() || body.isEmpty()) return body
+    private fun fillMissingModel(body: ByteArray, contentType: String, defaultModel: String, gatewayName: String): ByteArray {
+        if (body.isEmpty()) return body
         if (!contentType.lowercase().contains("json")) return body
         return try {
             val o = JSONObject(String(body, Charsets.UTF_8))
-            if (o.has("model") && !o.isNull("model") && o.optString("model").isNotBlank()) return body
+            val requested = o.optString("model", "").trim()
+            val gateway = requested.isNotBlank() && requested.equals(gatewayName, true)
+            if (requested.isNotBlank() && !gateway) return body
+            if (defaultModel.isBlank()) return body
             o.put("model", defaultModel)
             o.toString().toByteArray(Charsets.UTF_8)
         } catch (e: Exception) {
@@ -808,7 +820,7 @@ class GatewayServer(
                 .put("key", exposedKey(session, snap.stats.key))
                 .put("requests", snap.stats.requests).put("refused", snap.stats.refused)
                 .put("failures", snap.stats.failures).put("failovers", snap.stats.failovers))
-            .put("models", JSONArray(manager.settings.modelList))
+            .put("models", JSONArray().put(manager.settings.gatewayNameSafe))
             .put("logs", JSONArray().apply {
                 snap.logs.takeLast(30).forEach { l ->
                     put(JSONObject().put("time", l.time).put("text", l.text).put("level", l.level.name.lowercase()))
@@ -818,9 +830,7 @@ class GatewayServer(
 
     private fun modelsJson(): JSONObject {
         val data = JSONArray()
-        manager.settings.modelList.forEach {
-            data.put(JSONObject().put("id", it).put("object", "model").put("owned_by", "cnb2api"))
-        }
+        data.put(JSONObject().put("id", manager.settings.gatewayNameSafe).put("object", "model").put("owned_by", "cnb2api"))
         return JSONObject().put("object", "list").put("data", data)
     }
 

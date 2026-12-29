@@ -82,7 +82,7 @@ import kotlinx.coroutines.withContext
 fun SettingsScreen(vm: MainViewModel) {
     val s by vm.snapshot.collectAsStateWithLifecycle()
     val p = LocalIos.current
-    var models by rememberSaveable { mutableStateOf(s.settings.models) }
+    var gatewayName by rememberSaveable { mutableStateOf(s.settings.gatewayName) }
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val scrollState = rememberScrollState()
@@ -155,7 +155,8 @@ fun SettingsScreen(vm: MainViewModel) {
     }
 
     fun currentSettings(): AppSettings = AppSettings(
-        models = models,
+        gatewayName = gatewayName,
+        models = s.settings.models,
         checkSeconds = checkSeconds.toIntOrNull() ?: 120,
         branch = branch,
         port = port.toIntOrNull() ?: 9001,
@@ -201,7 +202,7 @@ fun SettingsScreen(vm: MainViewModel) {
     }
 
     fun applySettingsToUi(v: AppSettings) {
-        models = v.models
+        gatewayName = v.gatewayName
         checkSeconds = v.checkSeconds.toString()
         branch = v.branch
         port = v.port.toString()
@@ -461,8 +462,8 @@ fun SettingsScreen(vm: MainViewModel) {
             }
         }
 
-        IosSection(header = "模型") {
-            IosFieldRow("模型清单", models, { models = it; autosave() }, "逗号分隔", showDivider = false)
+        IosSection(header = "网关名称", footer = "其他客户端在 /v1/models 只会看到这个名称；实际用哪个账号、对应哪个模型由 App 按账号的默认模型决定。") {
+            IosFieldRow("网关名称", gatewayName, { gatewayName = it; autosave() }, "cnb2api", showDivider = false)
         }
 
         IosSection(header = "在线统计", footer = "填写已部署的 Worker 根地址；App 用匿名实例 ID 每 60 秒心跳一次，服务端按最近 5 分钟去重。留空时自动读取默认配置。") {
