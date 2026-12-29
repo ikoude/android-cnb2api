@@ -426,7 +426,8 @@ class GatewayServer(
                     return json(statusOf(429), JSONObject()
                         .put("ok", false)
                         .put("reason", "cnb2api 上游限流（429）· ${lastDetail.ifBlank { "请求过于频繁" }}")
-                        .put("upstream", lastDetail))
+                        .put("upstream", lastDetail)
+                        .put("hint", "上游模型繁忙（429）· 稍候重试，或切换到其它模型"))
                 }
                 if (code == 400 || code == 422) {
                     failures++
@@ -435,10 +436,15 @@ class GatewayServer(
                         .put("reason", "cnb2api 拒绝了这次请求 · ${lastDetail.ifBlank { lastMessage }}"))
                 }
                 val detailSuffix = if (lastDetail.isNotBlank()) " · $lastDetail" else ""
-                manager.log("上游 $code (${m.label})$detailSuffix", LogLevel.WARN)
+                if (code == 429) {
+                    // 429 是模型繁忙（模型级/全局限流），不是这个账号坏了：不记账号冷却，换个账号试一次但别刷两条大日志。
+                    manager.log("上游 429 (${m.label}) · 模型繁忙，尝试下一个账号", LogLevel.WARN)
+                } else {
+                    manager.log("上游 $code (${m.label})$detailSuffix", LogLevel.WARN)
+                }
                 if (code == 402) {
                     manager.noteQuotaExhausted(m, lastDetail)
-                } else {
+                } else if (code != 429) {
                     manager.penalize(m, lastMessage + detailSuffix)
                 }
                 continue
@@ -510,13 +516,15 @@ class GatewayServer(
         val reason = when {
             lastStatus == 402 -> "cnb2api 额度不足 · 所有可用账号均返回 402" + detailSuffix
             lastStatus == 401 || lastStatus == 403 -> "上游拒绝 · PROXY_KEY 无效或无权（$lastStatus）" + detailSuffix
+            lastStatus == 429 -> "cnb2api 上游限流（429）· ${lastDetail.ifBlank { "请求过于频繁" }}"
             else -> "cnb2api 不可用 · $lastMessage" + detailSuffix
         }
         val hint = when {
             lastStatus == 402 -> "AI credits 已用尽 · 补足额度或更换账号/组织后再试"
             lastStatus == 401 || lastStatus == 403 -> "检查账号的 PROXY_KEY 是否正确、是否属于该仓库，或更换账号"
+            lastStatus == 429 -> "上游模型繁忙（429）· 稍候重试，或切换到其它模型"
             connectFailed -> "上游工作区可能正在重启或手机网络不通 · 稍等几秒重试，或在账号页点「刷新」重新获取地址"
-            else -> "检查令牌权限 account-engage:r 与 repo-cnb-trigger:r，或补足额度"
+            else -> "上游服务异常 · 稍后重试；若持续失败可在账号页点「刷新」"
         }
         return json(outStatus, JSONObject()
             .put("ok", false)
