@@ -43,8 +43,26 @@ class ApiException(
     message: String,
     val status: Int = 0,
     val scopes: List<String> = emptyList(),
+    val frozen: Boolean = false,
 ) : Exception(message) {
     val permission: Boolean get() = scopes.isNotEmpty()
+}
+
+/** CNB 403 errcode 10002/10005 等「冻结」错误：别当权限不足/额度不足。 */
+internal fun frozenErrorMessage(text: String): String? {
+    val j = runCatching { JSONObject(text.trim()) }.getOrNull() ?: return null
+    val msg = j.optString("errmsg")
+    val code = j.optInt("errcode", 0)
+    val lower = msg.lowercase()
+    return when {
+        code == 10005 || (lower.contains("root group") && lower.contains("frozen")) ->
+            "根组织已被冻结（$msg）· 请联系根组织管理员解冻"
+        code == 10002 || lower.contains("user has been frozen") || (lower.contains("user") && lower.contains("frozen")) ->
+            "CNB 用户已被冻结（$msg）· 请联系管理员解冻"
+        lower.contains("frozen") || msg.contains("冻结") ->
+            "账号相关资源已被冻结（$msg）· 请联系管理员"
+        else -> null
+    }
 }
 
 /**
@@ -102,6 +120,7 @@ class CnbClient(private val apiBase: String = "https://api.cnb.cool") {
             ?.split(Regex("""[,\s]+"""))?.filter { it.isNotBlank() } ?: emptyList()
 
     private fun toException(code: Int, path: String, text: String): ApiException {
+        frozenErrorMessage(text)?.let { return ApiException(it, code, frozen = true) }
         if (code == 403) {
             val scopes = parseScopes(text)
             if (scopes.isNotEmpty()) {

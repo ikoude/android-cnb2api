@@ -202,7 +202,7 @@ class Monitor(
         } catch (e: ApiException) {
             reachable = false
             lastError = cnb.describe(e)
-            if (e.permission || e.status == 401) broken = true
+            if (e.permission || e.status == 401 || e.frozen) broken = true
         } catch (e: Exception) {
             reachable = false
             lastError = cnb.describe(e)
@@ -290,6 +290,7 @@ class Monitor(
             logBlockedOnce("余额低于保底线 $floor% · 停止使用这个账号（可用 ${String.format(java.util.Locale.US, "%.2f", ratio)}%）")
             return false
         }
+        q?.failures?.firstOrNull { it.contains("冻结") }?.let { logBlockedOnce(it); return false }
         QuotaMath.coreHoursShortage(q)?.let { logBlockedOnce(it); return false }
         // 不再被拦，重置去重状态，允许下次再次拦截时重新记录。
         lastBlockedLogReason = null
@@ -334,6 +335,7 @@ class Monitor(
             lastError = "重启失败 · 余额低于保底线 $floor%"
             return "重启失败 · 余额低于保底线 $floor%"
         }
+        q?.failures?.firstOrNull { it.contains("冻结") }?.let { lastError = "重启失败 · $it"; return "重启失败 · $it" }
         QuotaMath.coreHoursShortage(q)?.let { lastError = "重启失败 · $it"; return "重启失败 · $it" }
         return startMutex.withLock { restartWorkspaceLocked() }
     }
